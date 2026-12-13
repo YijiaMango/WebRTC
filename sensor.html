@@ -1436,10 +1436,10 @@
         tick();
       }
 
-      // 相機控制（自動降級相容各手機鏡頭限制，並確保在顯示狀態下呼叫 play()）
-      async function cameraStart() {
-        cameraStop(false);
-          if ($('cameraInfo')) $('cameraInfo').textContent = 'ask…';
+      // 相機控制（自動降級相容各手機鏡頭限制；翻轉先開新串流再換，失敗保留舊畫面）
+      async function cameraStart({ keepAlive = false } = {}) {
+        const hadCam = !!state.camera;
+        if ($('cameraInfo') && !keepAlive) $('cameraInfo').textContent = 'ask…';
         try {
           if (!window.isSecureContext) {
             throw new Error('需要 HTTPS／localhost 才能開相機');
@@ -1480,9 +1480,18 @@
           listMediaInputs();
           scan();
           packet(true);
+          const track = stream.getVideoTracks()[0];
+          const settings = track && track.getSettings ? track.getSettings() : {};
           log('Camera started: ' + ((track && track.label) || settings.facingMode || facing));
-          toast('相機已啟動', 'ok');
+          toast(keepAlive ? '已切換鏡頭' : '相機已啟動', 'ok');
         } catch (e) {
+          // 翻轉失敗：舊串流繼續播，不要關相機
+          if (keepAlive && hadCam && state.camera) {
+            log('Camera switch error: ' + e.message);
+            toast('切換失敗，維持目前鏡頭', 'err');
+            return;
+          }
+          cameraStop(false);
           $('cameraVideo').classList.add('hidden');
           $('cameraTag').classList.add('hidden');
           if ($('cameraInfo')) $('cameraInfo').textContent = (e.name || 'err');
@@ -2003,10 +2012,12 @@
 
         on('refresh', startAll);
         on('cameraSwitch', () => {
-          $('cameraFacing').value = $('cameraFacing').value === 'user' ? 'environment' : 'user';
-          const label = $('cameraFacing').value === 'user' ? '前置' : '後置';
+          const next = $('cameraFacing').value === 'user' ? 'environment' : 'user';
+          $('cameraFacing').value = next;
+          const label = next === 'user' ? '前置' : '後置';
           if (state.camera) {
-            cameraStart();
+            // 已啟動：只換鏡頭，保持開啟直到停止
+            cameraStart({ keepAlive: true });
           } else {
             log('已選擇' + label + '鏡頭');
             toast('已切換為' + label + '鏡頭');
