@@ -424,11 +424,6 @@
             <option value="fullhd">FHD</option>
           </select>
           <button type="button" class="btn hit" id="cameraSwitch">翻轉</button>
-          <button type="button" class="btn stop hit" id="cameraStop">停CAM</button>
-          <button type="button" class="btn stop hit" id="micStop">停MIC</button>
-          <button type="button" class="btn stop hit" id="motionStop">停IMU</button>
-          <button type="button" class="btn stop hit" id="gpsStop">停GPS</button>
-          <button type="button" class="btn stop hit" id="screenStop">停分享</button>
         </div>
         <div class="gauge">
           <div class="gauge-head"><span>MIC</span><b id="micValue">—</b></div>
@@ -476,7 +471,6 @@
           <button type="button" class="btn hit" id="vibShort">震</button>
           <button type="button" class="btn hit" id="vibDouble">震×2</button>
           <button type="button" class="btn hit" id="vibLong">長震</button>
-          <button type="button" class="btn stop hit" id="vibStop">停震</button>
           <button type="button" class="btn hit" id="batteryRefresh">電</button>
           <button type="button" class="btn hit" id="btBtn">BT</button>
           <button type="button" class="btn hit" id="usbBtn">USB</button>
@@ -2012,7 +2006,6 @@
         };
 
         on('refresh', startAll);
-        on('motionStop', () => motionStop(true));
         on('cameraSwitch', () => {
           $('cameraFacing').value = $('cameraFacing').value === 'user' ? 'environment' : 'user';
           const label = $('cameraFacing').value === 'user' ? '前置' : '後置';
@@ -2023,19 +2016,14 @@
             toast('已切換為' + label + '鏡頭');
           }
         });
-        on('cameraStop', () => cameraStop(true));
         on('vibShort', () => vibrate(80));
         on('vibDouble', () => vibrate([70, 80, 70]));
         on('vibLong', () => vibrate(400));
-        on('vibStop', () => vibrate(0));
-        on('gpsStop', () => gpsStop(true));
-        on('micStop', () => micStop(true));
         on('batteryRefresh', () => battery(true));
         on('btBtn', () => peripheral('bluetooth'));
         on('usbBtn', () => peripheral('usb'));
         on('serialBtn', () => peripheral('serial'));
         on('nfcBtn', () => peripheral('nfc'));
-        on('screenStop', () => screenStop(true));
         on('stopAll', stopAll);
         on('export', exportJSON);
         on('copy', () => copyText(JSON.stringify(state.data, null, 2), '已複製狀態 JSON'));
