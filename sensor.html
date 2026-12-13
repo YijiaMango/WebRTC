@@ -2,14 +2,14 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#12100e">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Yijia Mango SensorHub</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
   <style>
     :root {
       color-scheme: dark;
@@ -19,7 +19,6 @@
       --sal: env(safe-area-inset-left, 0px);
       --stage-950: #12100e;
       --stage-900: #1a1714;
-      --stage-850: #221e19;
       --stage-800: #2c2620;
       --stage-700: #3d342b;
       --stage-600: #524636;
@@ -30,221 +29,242 @@
       --ink: #e8dfcf;
       --spot: #d4a14a;
       --spot-300: #e8c878;
-      --spot-400: #dfb45c;
       --spot-600: #b8862e;
-      --spot-900: #3d2c10;
-      --ok: #6ee7b7;
-      --bad: #fda4af;
-      --bg: var(--stage-950);
-      --panel: rgba(26, 23, 20, 0.72);
-      --line: var(--stage-700);
-      --text: var(--ink);
-      --muted: var(--stage-500);
     }
     * { box-sizing: border-box; }
-    html { color-scheme: dark; }
     html, body {
       margin: 0;
-      padding: 0;
-      min-height: 100dvh;
-      background:
-        radial-gradient(1200px 600px at 12% -10%, rgba(212, 161, 74, 0.12), transparent 55%),
-        linear-gradient(160deg, #12100e, #1a1714 48%, #15120f);
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: none;
+      background: #12100e;
       color: var(--ink);
       font-family: 'IBM Plex Sans', 'Noto Sans TC', sans-serif;
-      font-size: 14px;
-      line-height: 1.5;
+      font-size: 11px;
+      line-height: 1.25;
       -webkit-tap-highlight-color: transparent;
-    }
-    #app-header {
-      position: sticky;
-      top: 0;
-      z-index: 40;
-      width: 100%;
-      border-bottom: 1px solid rgba(61, 52, 43, 0.7);
-      background: rgba(18, 16, 14, 0.85);
-      backdrop-filter: blur(12px);
-      padding-top: var(--sat);
-      padding-left: var(--sal);
-      padding-right: var(--sar);
-    }
-    #app-header .inner {
-      max-width: 80rem;
-      margin: 0 auto;
-      padding: 0.5rem 0.75rem 0.625rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-    @media (min-width: 640px) {
-      #app-header .inner { padding: 0.625rem 1.5rem; }
-    }
-    .brand-row {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 0.5rem;
-      min-width: 0;
       user-select: none;
+      -webkit-user-select: none;
+    }
+    #touchLayer {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      touch-action: none;
+      cursor: crosshair;
+      background:
+        radial-gradient(900px 500px at 15% -5%, rgba(212, 161, 74, 0.1), transparent 55%),
+        linear-gradient(160deg, #12100e, #1a1714 50%, #15120f);
+    }
+    #touchMark {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      margin: -9px 0 0 -9px;
+      border: 1.5px solid var(--spot);
+      border-radius: 50%;
+      box-shadow: 0 0 0 3px rgba(212, 161, 74, 0.2);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.12s ease;
+    }
+    #touchMark.on { opacity: 1; }
+    #hub {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      gap: 4px;
+      padding: calc(4px + var(--sat)) calc(4px + var(--sar)) calc(4px + var(--sab)) calc(4px + var(--sal));
+      pointer-events: none;
+    }
+    #hub .hit { pointer-events: auto; }
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      padding: 4px 6px;
+      border: 1px solid rgba(61, 52, 43, 0.7);
+      border-radius: 10px;
+      background: rgba(18, 16, 14, 0.82);
+      backdrop-filter: blur(10px);
     }
     .brand {
       font-weight: 700;
-      letter-spacing: 0.05em;
-      font-size: 1rem;
+      letter-spacing: 0.04em;
+      font-size: 12px;
+      white-space: nowrap;
     }
-    @media (min-width: 640px) { .brand { font-size: 1.25rem; } }
     .brand .yijia { color: #fff; }
     .brand .product { color: var(--spot); }
     .ver {
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
-      font-size: 10px;
-      letter-spacing: 0.18em;
-      text-transform: uppercase;
+      font-size: 9px;
+      letter-spacing: 0.14em;
       color: var(--stage-500);
-    }
-    .header-actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 0.375rem 0.5rem;
-      width: 100%;
-      min-height: 2.5rem;
-    }
-    .header-meta {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 0.375rem 0.5rem;
-      font-size: 11px;
-    }
-    .wrap {
-      max-width: 80rem;
-      margin: auto;
-      padding: 14px calc(12px + var(--sal)) calc(72px + var(--sab)) calc(12px + var(--sar));
-    }
-    .notice {
-      padding: 11px 13px;
-      border: 1px solid rgba(212, 161, 74, 0.45);
-      background: rgba(61, 44, 16, 0.55);
-      border-radius: 12px;
-      color: var(--spot-300);
-      font-size: 12px;
-      margin-bottom: 13px;
-    }
-    .notice.ok {
-      border-color: rgba(110, 231, 183, 0.4);
-      background: rgba(16, 185, 129, 0.12);
-      color: #a7f3d0;
+      margin-right: auto;
     }
     .btn {
       border: 1px solid var(--stage-700);
       background: transparent;
       color: var(--ink);
-      min-height: 2.5rem;
-      padding: 8px 10px;
-      border-radius: 12px;
-      font-weight: 600;
-      font-size: 11px;
+      min-height: 28px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 10px;
       font-family: inherit;
       cursor: pointer;
       touch-action: manipulation;
-      transition: transform 0.12s ease, filter 0.15s ease, border-color 0.15s ease;
     }
-    .btn:hover { border-color: rgba(212, 161, 74, 0.4); }
-    .btn:active { transform: scale(0.96); }
-    .btn.primary {
-      background: var(--spot);
-      border-color: var(--spot);
-      color: var(--stage-950);
-      font-weight: 700;
-      font-size: 13px;
-      padding: 8px 16px;
-    }
-    .btn.primary:hover { filter: brightness(1.1); border-color: var(--spot); }
-    .btn.stop {
-      border-color: rgba(251, 113, 133, 0.4);
-      color: #fda4af;
-    }
+    .btn.primary { background: var(--spot); border-color: var(--spot); color: var(--stage-950); }
+    .btn.stop { border-color: rgba(251, 113, 133, 0.45); color: #fda4af; }
     .btn:disabled { opacity: 0.35; pointer-events: none; }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-      gap: 12px;
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid rgba(44, 38, 32, 0.9);
-      border-radius: 16px;
-      padding: 13px;
-      min-width: 0;
-      backdrop-filter: blur(8px);
-    }
-    .card h2 {
-      font-family: Syne, 'Noto Sans TC', sans-serif;
-      font-size: 15px;
-      margin: 0 0 3px;
-      color: var(--paper);
-      font-weight: 700;
-    }
-    .desc { font-size: 11px; color: var(--muted); margin: 0 0 10px; }
     .status {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      border-radius: 999px;
-      background: rgba(18, 16, 14, 0.7);
-      border: 1px solid var(--stage-700);
-      padding: 4px 10px;
-      font-size: 11px;
+      gap: 4px;
+      font-size: 9px;
       color: var(--stage-400);
+      max-width: 28vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--stage-600); }
-    .dot.on { background: var(--spot); box-shadow: 0 0 0 3px rgba(212, 161, 74, 0.18); }
+    .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--stage-600); flex: 0 0 auto; }
+    .dot.on { background: var(--spot); }
     .dot.warn { background: var(--spot-300); }
-    .row {
+    .main {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+      grid-template-rows: minmax(0, 1.1fr) minmax(0, 0.9fr);
+      gap: 4px;
+    }
+    .panel {
+      min-width: 0;
+      min-height: 0;
+      border: 1px solid rgba(44, 38, 32, 0.95);
+      border-radius: 10px;
+      background: rgba(26, 23, 20, 0.72);
+      backdrop-filter: blur(8px);
+      padding: 5px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow: hidden;
+    }
+    .panel h2 {
+      margin: 0;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--paper);
+      letter-spacing: 0.04em;
       display: flex;
       justify-content: space-between;
-      gap: 8px;
-      border-bottom: 1px solid var(--stage-800);
-      padding: 5px 0;
-      font-size: 12px;
+      align-items: center;
+      gap: 4px;
     }
-    .row:last-child { border: 0; }
-    .k { color: var(--muted); }
-    .v { text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; color: var(--ink); }
-    .readings { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 9px 0; }
-    @media (min-width: 640px) {
-      .readings { grid-template-columns: 1fr 1fr; }
+    .panel h2 .sub {
+      font-weight: 500;
+      color: var(--stage-500);
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 9px;
     }
-    .gauge {
-      background: var(--stage-950);
+    .cam {
+      grid-row: 1 / 3;
+      position: relative;
+    }
+    .previewbox {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #0a0908;
       border: 1px solid var(--stage-800);
-      border-radius: 9px;
-      padding: 8px 10px;
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      background: #0a0908;
+    }
+    .cameraTag {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      background: rgba(18, 16, 14, 0.75);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 8px;
+      color: var(--spot);
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      letter-spacing: 0.08em;
+    }
+    .cam-tools {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+      align-items: center;
+    }
+    select {
+      background: #12100e;
+      color: var(--ink);
+      border: 1px solid var(--stage-700);
+      border-radius: 6px;
+      padding: 3px 4px;
+      font-size: 10px;
+      max-width: 42%;
+      font-family: inherit;
+    }
+    .readings {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-auto-rows: minmax(0, 1fr);
+      gap: 3px;
+      overflow: hidden;
+    }
+    .readings.cols3 { grid-template-columns: 1fr 1fr 1fr; }
+    .gauge {
+      min-height: 0;
+      background: rgba(18, 16, 14, 0.65);
+      border: 1px solid var(--stage-800);
+      border-radius: 7px;
+      padding: 3px 5px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
     }
     .gauge-head {
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
-      gap: 8px;
-      margin-bottom: 6px;
-      font-size: 11px;
+      gap: 4px;
+      font-size: 9px;
     }
-    .gauge-head span { color: var(--muted); }
+    .gauge-head span { color: var(--stage-500); }
     .gauge-head b {
-      font-size: 13px;
+      font-size: 10px;
       font-variant-numeric: tabular-nums;
       color: var(--spot-300);
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
     }
     .slider-track {
       position: relative;
-      height: 10px;
+      height: 6px;
       background: var(--stage-800);
       border-radius: 99px;
       overflow: hidden;
+      flex: 0 0 auto;
     }
     .slider-track.bipolar::before {
       content: '';
@@ -265,106 +285,88 @@
       width: 0;
       background: linear-gradient(90deg, var(--spot-600), var(--spot));
       border-radius: 99px;
-      transition: left 0.06s linear, width 0.06s linear;
       z-index: 2;
     }
-    .slider-fill.neg {
-      background: linear-gradient(90deg, var(--spot), var(--spot-300));
-    }
-    .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
-    select {
-      background: #12100e;
-      color: var(--ink);
-      border: 1px solid var(--stage-700);
-      border-radius: 8px;
-      padding: 9px;
-      max-width: 100%;
-      font-size: 16px;
-      font-family: inherit;
-    }
-    video {
-      width: 100%;
-      background: #12100e;
-      border-radius: 10px;
-      margin-top: 9px;
-      max-height: 270px;
-      object-fit: cover;
-      border: 1px solid var(--stage-800);
-    }
-    .previewbox { position: relative; }
-    .cameraTag {
-      position: absolute;
-      top: 17px;
-      left: 8px;
-      background: rgba(18, 16, 14, 0.78);
-      padding: 3px 7px;
-      border-radius: 6px;
-      font-size: 10px;
-      color: var(--spot);
-      font-family: 'IBM Plex Mono', ui-monospace, monospace;
-      letter-spacing: 0.08em;
-    }
-    .meter {
-      height: 8px;
-      background: var(--stage-800);
-      border-radius: 9px;
-      overflow: hidden;
-      margin: 10px 0 8px;
-    }
-    .meter i { display: block; height: 100%; width: 0; background: var(--spot); transition: width 0.06s linear; }
-    .pad {
-      height: 92px;
-      border: 1px dashed var(--stage-600);
-      border-radius: 10px;
+    .slider-fill.neg { background: linear-gradient(90deg, var(--spot), var(--spot-300)); }
+    .tiles {
       display: grid;
-      place-items: center;
-      touch-action: none;
-      color: var(--muted);
-      user-select: none;
-      -webkit-user-select: none;
-      background: var(--stage-950);
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3px;
     }
-    .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-bottom: 6px; }
     .tile {
-      background: var(--stage-950);
+      background: rgba(18, 16, 14, 0.65);
       border: 1px solid var(--stage-800);
-      border-radius: 9px;
-      padding: 9px;
+      border-radius: 6px;
+      padding: 3px 4px;
+      text-align: center;
     }
-    .tile small { display: block; color: var(--muted); font-size: 11px; }
+    .tile small { display: block; color: var(--stage-500); font-size: 8px; }
+    .tile b { font-size: 9px; }
     .tile b.on { color: var(--spot); }
     .tile b.off { color: var(--stage-500); }
-    pre {
+    .kv {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 1px 6px;
+      font-size: 9px;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .kv .k { color: var(--stage-500); }
+    .kv .v {
+      text-align: right;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    }
+    .mono-box {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      margin: 0;
+      padding: 4px;
+      border-radius: 6px;
+      border: 1px solid var(--stage-800);
+      background: rgba(18, 16, 14, 0.8);
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 8px;
+      line-height: 1.3;
+      color: var(--stage-300);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
-      background: var(--stage-950);
-      padding: 9px;
-      border-radius: 8px;
-      max-height: 170px;
-      overflow: auto;
-      font-size: 11px;
-      font-family: 'IBM Plex Mono', ui-monospace, monospace;
-      border: 1px solid var(--stage-800);
-      color: var(--stage-300);
     }
-    .muted { color: var(--muted); font-size: 12px; margin-top: 6px; }
-    footer { color: var(--muted); font-size: 11px; padding: 18px 3px calc(18px + var(--sab)); }
-    .full { grid-column: 1 / -1; }
+    .bottom {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr 1fr;
+      gap: 4px;
+      min-height: 0;
+      max-height: 28vh;
+    }
+    .touch-readout {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 10px;
+      color: var(--spot-300);
+    }
+    .touch-readout span { color: var(--stage-500); }
     .hidden { display: none !important; }
     .toast {
       position: fixed;
       left: 50%;
-      bottom: calc(1rem + var(--sab));
-      transform: translate(-50%, 10px);
+      bottom: calc(0.6rem + var(--sab));
+      transform: translate(-50%, 8px);
       z-index: 80;
       max-width: min(92vw, 28rem);
-      padding: 10px 14px;
-      border-radius: 12px;
+      padding: 8px 12px;
+      border-radius: 10px;
       border: 1px solid var(--stage-700);
       background: rgba(26, 23, 20, 0.95);
       color: var(--ink);
       font-size: 11px;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s ease, transform 0.18s ease;
@@ -372,213 +374,150 @@
     .toast.on { opacity: 1; transform: translate(-50%, 0); }
     .toast.ok { border-color: rgba(110, 231, 183, 0.4); color: #a7f3d0; }
     .toast.err { border-color: rgba(251, 113, 133, 0.4); color: #fecdd3; }
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-thumb { background: rgba(212, 161, 74, 0.35); border-radius: 99px; }
-    ::-webkit-scrollbar-thumb:hover { background: rgba(212, 161, 74, 0.7); }
+    @media (orientation: landscape) and (max-height: 500px) {
+      .bottom { max-height: 34vh; }
+      .brand { font-size: 11px; }
+    }
+    @media (max-width: 420px) {
+      .main { grid-template-columns: 1fr 1.2fr; }
+      .bottom { grid-template-columns: 1fr 1fr; }
+      .bottom .panel.log { display: none; }
+    }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation-duration: 1ms !important;
-        animation-iteration-count: 1 !important;
         transition-duration: 1ms !important;
       }
     }
   </style>
 </head>
 <body>
-  <header id="app-header">
-    <div class="inner">
-      <div class="brand-row">
-        <div class="brand"><span class="yijia">Yijia Mango</span> <span class="product">SensorHub</span></div>
-        <div class="ver">v.261214</div>
-      </div>
-      <div class="header-actions">
-        <button type="button" class="btn primary" id="refresh">全部啟動</button>
-        <button type="button" class="btn" id="export">匯出 JSON</button>
-        <button type="button" class="btn" id="copy">複製狀態</button>
-        <button type="button" class="btn stop" id="stopAll">全部停止</button>
-      </div>
-      <div class="header-meta">
-        <span class="status"><i class="dot" id="secureDot"></i><span id="secure">初始化中…</span></span>
-        <span class="status"><i class="dot" id="jsDot"></i><span id="jsStatus">JS 載入中…</span></span>
-      </div>
-    </div>
-  </header>
+  <div id="touchLayer"><div id="touchMark"></div></div>
 
-  <main class="wrap">
-    <div class="notice" id="secureNotice">
-      <b>使用前：</b>必須用 HTTPS 或 localhost 開（<code>file://</code> 拿不到相機／GPS／感測器）。Android 用 Chrome，按一次「全部啟動」。精簡 UA 不會寫型號；IMEI／序號讀不到。
+  <div id="hub">
+    <div class="topbar">
+      <div class="brand"><span class="yijia">Yijia</span> <span class="product">SensorHub</span></div>
+      <div class="ver">v.261214</div>
+      <span class="status"><i class="dot" id="secureDot"></i><span id="secure">…</span></span>
+      <span class="status"><i class="dot" id="jsDot"></i><span id="jsStatus">JS</span></span>
+      <button type="button" class="btn primary hit" id="refresh">啟動</button>
+      <button type="button" class="btn stop hit" id="stopAll">停止</button>
+      <button type="button" class="btn hit" id="export">JSON</button>
+      <button type="button" class="btn hit" id="copy">複製</button>
     </div>
 
-    <div class="grid">
-      <section class="card">
-        <h2>控制總覽</h2>
-        <p class="desc">目前啟用的裝置能力與資料來源</p>
-        <div class="tiles" id="overview"></div>
-        <div class="row"><span class="k">推測型號</span><span class="v" id="phoneModel">—</span></div>
-        <div class="row"><span class="k">系統</span><span class="v" id="osLine">—</span></div>
-        <div class="row"><span class="k">裝置平台</span><span class="v" id="platform">—</span></div>
-        <div class="row"><span class="k">瀏覽器</span><span class="v" id="browser">—</span></div>
-        <div class="row"><span class="k">網路狀態</span><span class="v" id="network">—</span></div>
-      </section>
-
-      <section class="card">
-        <h2>裝置基本資訊</h2>
-        <p class="desc">瀏覽器可公開的裝置與顯示資訊</p>
-        <div id="deviceInfo"></div>
-      </section>
-
-      <section class="card full">
-        <h2>方向與動作感測</h2>
-        <p class="desc">DeviceOrientation / DeviceMotion · 拉桿視覺化（頂欄「全部啟動」）</p>
-        <div class="readings" id="motionGauges">
-          <div class="gauge"><div class="gauge-head"><span>Alpha · Z</span><b id="alpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAlpha"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Beta · X</span><b id="beta">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barBeta"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Gamma · Y</span><b id="gamma">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGamma"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Accel X</span><b id="ax">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAx"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Accel Y</span><b id="ay">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAy"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Accel Z</span><b id="az">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAz"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Compass</span><b id="compass">—</b></div><div class="slider-track"><div class="slider-fill" id="barCompass"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Abs. α</span><b id="absAlpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAbsAlpha"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Gyro α</span><b id="gyroA">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroA"></div></div></div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn stop" id="motionStop">停止</button>
-        </div>
-        <div class="row"><span class="k">事件頻率</span><span class="v" id="motionHz">—</span></div>
-      </section>
-
-      <section class="card">
-        <h2>相機控制</h2>
-        <p class="desc">頂欄啟動；此處可切換鏡頭／關閉</p>
-        <div class="actions">
-          <select id="cameraFacing" aria-label="相機鏡頭">
-            <option value="environment">後置相機</option>
-            <option value="user">前置相機</option>
-          </select>
-          <select id="cameraResolution" aria-label="相機解析度">
-            <option value="default">預設解析度</option>
-            <option value="hd">HD 1280×720</option>
-            <option value="fullhd">Full HD 1920×1080</option>
-          </select>
-          <button type="button" class="btn" id="cameraSwitch">切換鏡頭</button>
-          <button type="button" class="btn stop" id="cameraStop">停止</button>
-        </div>
+    <div class="main">
+      <section class="panel cam">
+        <h2>CAM <span class="sub" id="cameraInfo">off</span></h2>
         <div class="previewbox">
           <video id="cameraVideo" autoplay playsinline webkit-playsinline muted class="hidden"></video>
-          <span class="cameraTag hidden" id="cameraTag">LIVE CAMERA</span>
+          <span class="cameraTag hidden" id="cameraTag">LIVE</span>
         </div>
-        <div id="cameraInfo" class="muted">相機尚未啟動</div>
-      </section>
-
-      <section class="card">
-        <h2>震動／觸覺回饋</h2>
-        <p class="desc">Vibration API；是否可用取決於手機與瀏覽器</p>
-        <div class="actions">
-          <button type="button" class="btn primary" id="vibShort">短震動</button>
-          <button type="button" class="btn" id="vibDouble">雙擊震動</button>
-          <button type="button" class="btn" id="vibLong">長震動</button>
-          <button type="button" class="btn stop" id="vibStop">停止震動</button>
+        <div class="cam-tools">
+          <select class="hit" id="cameraFacing" aria-label="鏡頭">
+            <option value="environment">後置</option>
+            <option value="user">前置</option>
+          </select>
+          <select class="hit" id="cameraResolution" aria-label="解析度">
+            <option value="default">預設</option>
+            <option value="hd">HD</option>
+            <option value="fullhd">FHD</option>
+          </select>
+          <button type="button" class="btn hit" id="cameraSwitch">翻轉</button>
+          <button type="button" class="btn stop hit" id="cameraStop">停CAM</button>
+          <button type="button" class="btn stop hit" id="micStop">停MIC</button>
+          <button type="button" class="btn stop hit" id="motionStop">停IMU</button>
+          <button type="button" class="btn stop hit" id="gpsStop">停GPS</button>
+          <button type="button" class="btn stop hit" id="screenStop">停分享</button>
         </div>
-        <div class="row"><span class="k">Vibration API</span><span class="v" id="vibSupport">—</span></div>
-        <div class="row"><span class="k">備註</span><span class="v">需由使用者點擊觸發；iOS Safari 通常不支援</span></div>
-      </section>
-
-      <section class="card">
-        <h2>定位 GPS</h2>
-        <p class="desc">頂欄啟動後持續追蹤</p>
-        <div class="readings">
-          <div class="gauge"><div class="gauge-head"><span>Latitude</span><b id="lat">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barLat"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Longitude</span><b id="lon">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barLon"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Accuracy</span><b id="accuracy">—</b></div><div class="slider-track"><div class="slider-fill" id="barAccuracy"></div></div></div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn stop" id="gpsStop">停止</button>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>麥克風與音量</h2>
-        <p class="desc">本機音量指標，不錄音、不上傳</p>
         <div class="gauge">
-          <div class="gauge-head"><span>音量 RMS</span><b id="micValue">—</b></div>
+          <div class="gauge-head"><span>MIC</span><b id="micValue">—</b></div>
           <div class="slider-track"><div class="slider-fill" id="micMeter"></div></div>
         </div>
-        <div class="actions">
-          <button type="button" class="btn stop" id="micStop">停止</button>
+        <div class="tiles" id="overview"></div>
+      </section>
+
+      <section class="panel">
+        <h2>IMU <span class="sub" id="motionHz">—</span></h2>
+        <div class="readings" id="motionGauges">
+          <div class="gauge"><div class="gauge-head"><span>α</span><b id="alpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAlpha"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>β</span><b id="beta">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barBeta"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>γ</span><b id="gamma">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGamma"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Ax</span><b id="ax">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAx"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Ay</span><b id="ay">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAy"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Az</span><b id="az">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAz"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Compass</span><b id="compass">—</b></div><div class="slider-track"><div class="slider-fill" id="barCompass"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Absα</span><b id="absAlpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAbsAlpha"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Gyro</span><b id="gyroA">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroA"></div></div></div>
         </div>
       </section>
 
-      <section class="card">
-        <h2>螢幕／觸控／輸入</h2>
-        <p class="desc">觸控點、壓力（若提供）、滑鼠與鍵盤事件</p>
-        <div class="pad" id="touchPad">在此區域觸控、拖曳或點擊</div>
-        <div class="row"><span class="k">輸入類型</span><span class="v" id="pointerType">—</span></div>
-        <div class="row"><span class="k">座標 X / Y</span><span class="v" id="pointerXY">—</span></div>
-        <div class="row"><span class="k">Pressure</span><span class="v" id="pressure">—</span></div>
-        <div class="row"><span class="k">螢幕尺寸</span><span class="v" id="screenInfo">—</span></div>
-      </section>
-
-      <section class="card">
-        <h2>電池與網路</h2>
-        <p class="desc">僅顯示瀏覽器允許公開的資訊</p>
-        <div id="powerInfo"></div>
-        <div class="actions">
-          <button type="button" class="btn" id="batteryRefresh">更新電池資訊</button>
+      <section class="panel">
+        <h2>GPS / DEV / PWR</h2>
+        <div class="readings cols3">
+          <div class="gauge"><div class="gauge-head"><span>Lat</span><b id="lat">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barLat"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Lon</span><b id="lon">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barLon"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Acc</span><b id="accuracy">—</b></div><div class="slider-track"><div class="slider-fill" id="barAccuracy"></div></div></div>
         </div>
-      </section>
-
-      <section class="card">
-        <h2>藍牙／USB／序列埠</h2>
-        <p class="desc">可用性依瀏覽器而異；通常 Chromium 桌面版支援較完整</p>
-        <div class="actions">
-          <button type="button" class="btn" id="btBtn">選擇藍牙裝置</button>
-          <button type="button" class="btn" id="usbBtn">選擇 USB 裝置</button>
-          <button type="button" class="btn" id="serialBtn">選擇 Serial</button>
-          <button type="button" class="btn" id="nfcBtn">啟動 NFC</button>
+        <div class="kv">
+          <span class="k">型號</span><span class="v" id="phoneModel">—</span>
+          <span class="k">系統</span><span class="v" id="osLine">—</span>
+          <span class="k">平台</span><span class="v" id="platform">—</span>
+          <span class="k">瀏覽器</span><span class="v" id="browser">—</span>
+          <span class="k">網路</span><span class="v" id="network">—</span>
+          <span class="k">螢幕</span><span class="v" id="screenInfo">—</span>
+          <span class="k">震動</span><span class="v" id="vibSupport">—</span>
+          <span class="k">分享</span><span class="v" id="screenInfo2">—</span>
         </div>
-        <pre id="peripheralInfo">尚未選擇周邊設備</pre>
-      </section>
-
-      <section class="card">
-        <h2>螢幕分享</h2>
-        <p class="desc">由頂欄「全部啟動」一併請求（桌面較完整）</p>
-        <div class="actions">
-          <button type="button" class="btn stop" id="screenStop">停止</button>
+        <div id="powerInfo" class="kv"></div>
+        <div class="cam-tools">
+          <button type="button" class="btn hit" id="vibShort">震</button>
+          <button type="button" class="btn hit" id="vibDouble">震×2</button>
+          <button type="button" class="btn hit" id="vibLong">長震</button>
+          <button type="button" class="btn stop hit" id="vibStop">停震</button>
+          <button type="button" class="btn hit" id="batteryRefresh">電</button>
+          <button type="button" class="btn hit" id="btBtn">BT</button>
+          <button type="button" class="btn hit" id="usbBtn">USB</button>
+          <button type="button" class="btn hit" id="serialBtn">Serial</button>
+          <button type="button" class="btn hit" id="nfcBtn">NFC</button>
         </div>
-        <div id="screenInfo2" class="muted">尚未分享</div>
-      </section>
-
-      <section class="card">
-        <h2>API 能力清單</h2>
-        <p class="desc">只代表瀏覽器 API 是否存在，不保證硬體實際存在或可用</p>
-        <div id="apiList"></div>
-      </section>
-
-      <section class="card">
-        <h2>即時資料封包預覽</h2>
-        <p class="desc">方便後續對接 WebRTC／TouchDesigner</p>
-        <pre id="packet">{}</pre>
-        <div class="actions">
-          <button type="button" class="btn" id="packetCopy">複製資料封包</button>
-        </div>
-      </section>
-
-      <section class="card full">
-        <h2>事件紀錄</h2>
-        <p class="desc">本頁操作、授權結果與感測事件摘要</p>
-        <pre id="log">Hub ready.</pre>
-        <button type="button" class="btn" id="clearLog">清除紀錄</button>
       </section>
     </div>
 
-    <footer>
-      重要限制：網頁無法讀取 SIM/IMEI、基頻資訊、電池健康度、完整硬體清單、作業系統內部感測器或廠商私有資料。背景分頁可能被暫停。iOS Safari 對 Vibration、Web Bluetooth、USB、Generic Sensor 等 API 支援有限。此 Hub 是瀏覽器可存取能力的互動測試台，不是原生診斷 App。
-    </footer>
-  </main>
+    <div class="bottom">
+      <section class="panel">
+        <h2>TOUCH <span class="sub">全螢幕</span></h2>
+        <div class="touch-readout">
+          <div><span>type </span><b id="pointerType">—</b></div>
+          <div><span>xy </span><b id="pointerXY">—</b></div>
+          <div><span>p </span><b id="pressure">—</b></div>
+        </div>
+        <pre class="mono-box" id="peripheralInfo">周邊：—</pre>
+      </section>
+      <section class="panel">
+        <h2>API / DEV</h2>
+        <div id="apiList" class="kv"></div>
+        <div id="deviceInfo" class="mono-box"></div>
+      </section>
+      <section class="panel log">
+        <h2>PACKET / LOG
+          <span>
+            <button type="button" class="btn hit" id="packetCopy">封包</button>
+            <button type="button" class="btn hit" id="clearLog">清</button>
+          </span>
+        </h2>
+        <pre class="mono-box" id="packet">{}</pre>
+        <pre class="mono-box" id="log">Hub ready.</pre>
+      </section>
+    </div>
+  </div>
+
+  <!-- legacy hooks kept for JS (hidden) -->
+  <div class="hidden" id="secureNotice"></div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script>
+<script>
     (() => {
       /**
        * Mobile Sensor Hub 主程式
@@ -642,7 +581,7 @@
       }
 
       function row(k, v) {
-        return `<div class="row"><span class="k">${k}</span><span class="v">${v ?? '—'}</span></div>`;
+        return `<span class="k">${k}</span><span class="v">${v ?? '—'}</span>`;
       }
 
       // 更新即時 JSON 資料封包（節流避免感測器高頻刷屏卡頓）
@@ -1067,41 +1006,24 @@
           const notice = $('secureNotice');
           if (notice) notice.classList.toggle('ok', !!isSec);
 
-          $('deviceInfo').innerHTML = [
-            row('推測型號', model || '—'),
-            row('系統', `${osName} ${osVer || ''}`.trim()),
-            row('UA-CH model', hints ? (hints.model || '（未提供 model，常見於桌面）') : '無 UA-CH'),
-            row('UA-CH mobile', hints ? String(hints.mobile) : '無'),
-            row('UA-CH brands', hints?.brands ? hints.brands.map((b) => b.brand + ' ' + (b.version || '')).join(', ') : '—'),
-            row('UA-CH 完整版', hints?.uaFullVersion || '—'),
-            row('User Agent', ua),
-            row('platform', n.platform || '—'),
-            row('語言', langs),
-            row('CPU threads', n.hardwareConcurrency ?? '未公開'),
-            row('Device memory', n.deviceMemory ? n.deviceMemory + ' GB' : '未公開'),
-            row('Touch points', n.maxTouchPoints ?? '—'),
-            row('Vendor', n.vendor || '—'),
-            row('WebGL vendor', gpu.unmaskedVendor || gpu.vendor),
-            row('WebGL renderer', gpuLabel),
-            row('WebGPU', gpu2 ? [gpu2.vendor, gpu2.architecture, gpu2.device, gpu2.description].filter(Boolean).join(' · ') : '無'),
-            row('Viewport', window.innerWidth + ' × ' + window.innerHeight),
-            row('Visual viewport', vv ? `${Math.round(vv.width)} × ${Math.round(vv.height)}` : '—'),
-            row('Screen', `${screen.width} × ${screen.height}`),
-            row('Avail screen', `${screen.availWidth} × ${screen.availHeight}`),
-            row('Pixel ratio', window.devicePixelRatio),
-            row('Orientation', (screen.orientation && screen.orientation.type) || '—'),
-            row('Safe-area', `T${insets.top} R${insets.right} B${insets.bottom} L${insets.left}`),
-            row('Timezone', tz),
-            row('standalone', String(!!n.standalone || window.matchMedia('(display-mode: standalone)').matches)),
-            row('iframe', window.top !== window ? '是（權限易被擋）' : '否'),
-            row('Permissions', Object.entries(perms).map(([k, v]) => `${k}:${v}`).join(' · ')),
-            row('Cameras', media.video.length ? media.video.map((d) => d.label).join(' / ') : '無權限前標籤為空'),
-            row('Mics', media.audio.length ? media.audio.map((d) => d.label).join(' / ') : '無權限前標籤為空')
-          ].join('');
+          if ($('deviceInfo')) {
+            $('deviceInfo').textContent = [
+              `UA-CH ${hints?.model || '—'} mobile=${hints ? hints.mobile : '?'}`,
+              `UA ${ua}`,
+              `CPU ${n.hardwareConcurrency ?? '—'} MEM ${n.deviceMemory ?? '—'}GB touch ${n.maxTouchPoints ?? 0}`,
+              `GL ${gpuLabel}`,
+              `GPU ${gpu2 ? [gpu2.vendor, gpu2.architecture, gpu2.device].filter(Boolean).join(' ') : '—'}`,
+              `VP ${window.innerWidth}x${window.innerHeight} SCR ${screen.width}x${screen.height} DPR ${window.devicePixelRatio}`,
+              `lang ${langs} tz ${tz}`,
+              `perm ${Object.entries(perms).map(([k, v]) => k[0] + ':' + v[0]).join(' ')}`,
+              `cam ${media.video.map((d) => d.label).join('/') || '—'}`,
+              `mic ${media.audio.map((d) => d.label).join('/') || '—'}`
+            ].join('\n');
+          }
 
-          $('screenInfo').textContent = `${screen.width}×${screen.height} · ${screen.colorDepth}-bit · DPR ${window.devicePixelRatio}`;
+          if ($('screenInfo')) $('screenInfo').textContent = `${screen.width}×${screen.height} @${window.devicePixelRatio}`;
           const hasVib = safeCheck(() => typeof n.vibrate === 'function', false);
-          $('vibSupport').textContent = hasVib ? '支援' : '不支援／被瀏覽器封鎖（iOS Safari 通常沒有）';
+          if ($('vibSupport')) $('vibSupport').textContent = hasVib ? 'OK' : 'NO';
 
           const apis = {
             'DeviceOrientationEvent': safeCheck(() => 'DeviceOrientationEvent' in window),
@@ -1128,18 +1050,22 @@
             'Network info': !!conn
           };
 
-          $('apiList').innerHTML = Object.entries(apis)
-            .map(([k, v]) => row(k, `<span style="color:${v ? '#d4a14a' : '#8a7a66'}">${v ? 'API available' : 'not exposed'}</span>`))
-            .join('');
+          if ($('apiList')) {
+            $('apiList').innerHTML = Object.entries(apis)
+              .map(([k, v]) => row(k, v ? 'ON' : '—'))
+              .join('');
+          }
 
-          $('overview').innerHTML = [
-            ['Camera', !!state.camera],
-            ['Motion', state.motion],
-            ['Mic', !!state.mic],
-            ['GPS', state.gps !== null],
-            ['Screen share', !!state.screen],
-            ['Vibration', hasVib]
-          ].map(([k, v]) => `<div class="tile"><small>${k}</small><b class="${v ? 'on' : 'off'}">${v ? 'ACTIVE' : 'IDLE'}</b></div>`).join('');
+          if ($('overview')) {
+            $('overview').innerHTML = [
+              ['CAM', !!state.camera],
+              ['IMU', state.motion],
+              ['MIC', !!state.mic],
+              ['GPS', state.gps !== null],
+              ['SCR', !!state.screen],
+              ['VIB', hasVib]
+            ].map(([k, v]) => `<div class="tile"><small>${k}</small><b class="${v ? 'on' : 'off'}">${v ? 'ON' : '—'}</b></div>`).join('');
+          }
 
           state.deviceProbe = {
             model: model || null,
@@ -1413,12 +1339,10 @@
         video.play().catch(() => {});
         const track = stream.getVideoTracks()[0];
         const settings = track && track.getSettings ? track.getSettings() : {};
-        $('cameraInfo').innerHTML =
-          row('鏡頭', settings.facingMode || facing) +
-          row('解析度', `${settings.width || video.videoWidth || '?'}×${settings.height || video.videoHeight || '?'}`) +
-          row('FPS', settings.frameRate || '未提供') +
-          row('裝置', (track && track.label) || '未提供') +
-          row('deviceId', settings.deviceId ? settings.deviceId.slice(0, 12) + '…' : '—');
+          const resLabel = `${settings.width || video.videoWidth || '?'}×${settings.height || video.videoHeight || '?'}`;
+          if ($('cameraInfo')) {
+            $('cameraInfo').textContent = `${settings.facingMode || facing || 'cam'} ${resLabel}`;
+          }
         state.data.camera = {
           facingMode: settings.facingMode || facing,
           width: settings.width || video.videoWidth,
@@ -1462,7 +1386,7 @@
       // 相機控制（自動降級相容各手機鏡頭限制，並確保在顯示狀態下呼叫 play()）
       async function cameraStart() {
         cameraStop(false);
-        $('cameraInfo').textContent = '正在請求相機權限…';
+          if ($('cameraInfo')) $('cameraInfo').textContent = 'ask…';
         try {
           if (!window.isSecureContext) {
             throw new Error('需要 HTTPS／localhost 才能開相機');
@@ -1508,7 +1432,7 @@
         } catch (e) {
           $('cameraVideo').classList.add('hidden');
           $('cameraTag').classList.add('hidden');
-          $('cameraInfo').textContent = (e.name ? e.name + ': ' : '') + e.message;
+          if ($('cameraInfo')) $('cameraInfo').textContent = (e.name || 'err');
           log('Camera error: ' + e.message);
           toast('相機啟動失敗：' + e.message, 'err');
         }
@@ -1525,7 +1449,7 @@
           video.classList.add('hidden');
         }
         $('cameraTag').classList.add('hidden');
-        $('cameraInfo').textContent = '相機尚未啟動';
+        if ($('cameraInfo')) $('cameraInfo').textContent = 'off';
         scan();
         if (write) {
           log('Camera stopped');
@@ -1688,16 +1612,24 @@
         }
       }
 
-      // 觸控／指標測試
+      // 觸控／指標測試（全螢幕 touchLayer）
       function pointer(e) {
-        $('pointerType').textContent = e.pointerType;
-        $('pointerXY').textContent = Math.round(e.clientX) + ' / ' + Math.round(e.clientY);
-        $('pressure').textContent = fmt(e.pressure, 3);
+        if ($('pointerType')) $('pointerType').textContent = e.pointerType || '—';
+        if ($('pointerXY')) $('pointerXY').textContent = Math.round(e.clientX) + ',' + Math.round(e.clientY);
+        if ($('pressure')) $('pressure').textContent = fmt(e.pressure, 3);
+        const mark = $('touchMark');
+        if (mark) {
+          mark.style.left = e.clientX + 'px';
+          mark.style.top = e.clientY + 'px';
+          mark.classList.add('on');
+        }
         state.data.pointer = {
           type: e.pointerType,
           x: Math.round(e.clientX),
           y: Math.round(e.clientY),
-          pressure: e.pressure
+          pressure: e.pressure,
+          w: window.innerWidth,
+          h: window.innerHeight
         };
         packet();
       }
@@ -1789,7 +1721,7 @@
           state.screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
           const t = state.screen.getVideoTracks()[0];
           const settings = t && t.getSettings ? t.getSettings() : {};
-          $('screenInfo2').textContent = JSON.stringify(settings);
+          if ($('screenInfo2')) $('screenInfo2').textContent = 'ON';
           state.data.screenShare = settings;
           if (t) t.onended = () => screenStop(true);
           scan();
@@ -1805,7 +1737,7 @@
       function screenStop(write = true) {
         if (state.screen) state.screen.getTracks().forEach((t) => t.stop());
         state.screen = null;
-        $('screenInfo2').textContent = '尚未分享';
+        if ($('screenInfo2')) $('screenInfo2').textContent = '—';
         scan();
         if (write) {
           log('Screen sharing stopped');
@@ -2051,14 +1983,20 @@
           toast('已清除事件紀錄');
         });
 
-        const pad = $('touchPad');
-        if (pad) {
-          pad.addEventListener('pointerdown', pointer);
-          pad.addEventListener('pointermove', (e) => {
-            if (e.buttons || e.pointerType === 'touch') pointer(e);
-          });
-          pad.addEventListener('pointerup', pointer);
-        }
+        const pad = $('touchLayer') || document.body;
+        const onMove = (e) => {
+          if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.buttons) pointer(e);
+        };
+        pad.addEventListener('pointerdown', (e) => {
+          try { pad.setPointerCapture(e.pointerId); } catch (_) {}
+          pointer(e);
+        });
+        pad.addEventListener('pointermove', onMove);
+        pad.addEventListener('pointerup', pointer);
+        pad.addEventListener('pointercancel', () => {
+          const mark = $('touchMark');
+          if (mark) mark.classList.remove('on');
+        });
 
         window.addEventListener('online', () => { scan(); log('Network online'); });
         window.addEventListener('offline', () => { scan(); log('Network offline'); });
