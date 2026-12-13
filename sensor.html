@@ -339,7 +339,7 @@
     }
     .bottom {
       display: grid;
-      grid-template-columns: 0.7fr 1fr 1fr;
+      grid-template-columns: 1fr 1fr;
       gap: 4px;
       min-height: 0;
       max-height: 28vh;
@@ -347,12 +347,17 @@
     .touch-readout {
       display: flex;
       gap: 8px;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      align-items: center;
+      margin-right: auto;
+      min-width: 0;
+      overflow: hidden;
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
       font-size: 10px;
       color: var(--spot-300);
     }
     .touch-readout span { color: var(--stage-500); }
+    .touch-readout b { font-weight: 600; }
     .hidden { display: none !important; }
     .toast {
       position: fixed;
@@ -380,8 +385,7 @@
     }
     @media (max-width: 420px) {
       .main { grid-template-columns: 1fr 1.2fr; }
-      .bottom { grid-template-columns: 1fr 1fr; }
-      .bottom .panel.log { display: none; }
+      .touch-readout { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
@@ -398,6 +402,11 @@
     <div class="topbar">
       <div class="brand"><span class="yijia">Yijia</span> <span class="product">SensorHub</span></div>
       <div class="ver">v.261214</div>
+      <div class="touch-readout">
+        <div><span>type </span><b id="pointerType">—</b></div>
+        <div><span>xy </span><b id="pointerXY">—</b></div>
+        <div><span>p </span><b id="pressure">—</b></div>
+      </div>
       <span class="hidden"><i class="dot" id="secureDot"></i><span id="secure">…</span></span>
       <span class="hidden"><i class="dot" id="jsDot"></i><span id="jsStatus">JS</span></span>
       <button type="button" class="btn primary hit" id="refresh">啟動</button>
@@ -477,14 +486,6 @@
     </div>
 
     <div class="bottom">
-      <section class="panel">
-        <h2>TOUCH <span class="sub">全螢幕</span></h2>
-        <div class="touch-readout">
-          <div><span>type </span><b id="pointerType">—</b></div>
-          <div><span>xy </span><b id="pointerXY">—</b></div>
-          <div><span>p </span><b id="pressure">—</b></div>
-        </div>
-      </section>
       <section class="panel">
         <h2>API / DEV</h2>
         <div id="apiList" class="kv"></div>
