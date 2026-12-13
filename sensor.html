@@ -339,7 +339,7 @@
     }
     .bottom {
       display: grid;
-      grid-template-columns: 1.1fr 0.9fr 1fr;
+      grid-template-columns: 0.7fr 1fr 1fr;
       gap: 4px;
       min-height: 0;
       max-height: 28vh;
@@ -472,10 +472,6 @@
           <button type="button" class="btn hit" id="vibDouble">震×2</button>
           <button type="button" class="btn hit" id="vibLong">長震</button>
           <button type="button" class="btn hit" id="batteryRefresh">電</button>
-          <button type="button" class="btn hit" id="btBtn">BT</button>
-          <button type="button" class="btn hit" id="usbBtn">USB</button>
-          <button type="button" class="btn hit" id="serialBtn">Serial</button>
-          <button type="button" class="btn hit" id="nfcBtn">NFC</button>
         </div>
       </section>
     </div>
@@ -488,7 +484,6 @@
           <div><span>xy </span><b id="pointerXY">—</b></div>
           <div><span>p </span><b id="pressure">—</b></div>
         </div>
-        <pre class="mono-box" id="peripheralInfo">周邊：—</pre>
       </section>
       <section class="panel">
         <h2>API / DEV</h2>
@@ -2020,10 +2015,6 @@
         on('vibDouble', () => vibrate([70, 80, 70]));
         on('vibLong', () => vibrate(400));
         on('batteryRefresh', () => battery(true));
-        on('btBtn', () => peripheral('bluetooth'));
-        on('usbBtn', () => peripheral('usb'));
-        on('serialBtn', () => peripheral('serial'));
-        on('nfcBtn', () => peripheral('nfc'));
         on('stopAll', stopAll);
         on('export', exportJSON);
         on('copy', () => copyText(JSON.stringify(state.data, null, 2), '已複製狀態 JSON'));
