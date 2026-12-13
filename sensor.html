@@ -214,15 +214,63 @@
     .row:last-child { border: 0; }
     .k { color: var(--muted); }
     .v { text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; color: var(--ink); }
-    .readings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 9px 0; }
-    .reading {
+    .readings { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 9px 0; }
+    @media (min-width: 640px) {
+      .readings { grid-template-columns: 1fr 1fr; }
+    }
+    .gauge {
       background: var(--stage-950);
       border: 1px solid var(--stage-800);
       border-radius: 9px;
-      padding: 8px;
+      padding: 8px 10px;
     }
-    .reading small { display: block; color: var(--muted); font-size: 10px; }
-    .reading b { font-size: 17px; font-variant-numeric: tabular-nums; color: var(--spot-300); }
+    .gauge-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 11px;
+    }
+    .gauge-head span { color: var(--muted); }
+    .gauge-head b {
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      color: var(--spot-300);
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    }
+    .slider-track {
+      position: relative;
+      height: 10px;
+      background: var(--stage-800);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .slider-track.bipolar::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: rgba(232, 223, 207, 0.35);
+      transform: translateX(-50%);
+      z-index: 1;
+    }
+    .slider-fill {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 0;
+      background: linear-gradient(90deg, var(--spot-600), var(--spot));
+      border-radius: 99px;
+      transition: left 0.06s linear, width 0.06s linear;
+      z-index: 2;
+    }
+    .slider-fill.neg {
+      background: linear-gradient(90deg, var(--spot), var(--spot-300));
+    }
     .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
     select {
       background: #12100e;
@@ -379,30 +427,29 @@
         <div id="deviceInfo"></div>
       </section>
 
-      <section class="card">
+      <section class="card full">
         <h2>方向與動作感測</h2>
-        <p class="desc">DeviceOrientation / DeviceMotion</p>
-        <div class="readings">
-          <div class="reading"><small>Alpha · Z</small><b id="alpha">—</b></div>
-          <div class="reading"><small>Beta · X</small><b id="beta">—</b></div>
-          <div class="reading"><small>Gamma · Y</small><b id="gamma">—</b></div>
-          <div class="reading"><small>Accel X</small><b id="ax">—</b></div>
-          <div class="reading"><small>Accel Y</small><b id="ay">—</b></div>
-          <div class="reading"><small>Accel Z</small><b id="az">—</b></div>
-          <div class="reading"><small>Compass</small><b id="compass">—</b></div>
-          <div class="reading"><small>Abs. α</small><b id="absAlpha">—</b></div>
-          <div class="reading"><small>Gyro α</small><b id="gyroA">—</b></div>
+        <p class="desc">DeviceOrientation / DeviceMotion · 拉桿視覺化（頂欄「全部啟動」）</p>
+        <div class="readings" id="motionGauges">
+          <div class="gauge"><div class="gauge-head"><span>Alpha · Z</span><b id="alpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAlpha"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Beta · X</span><b id="beta">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barBeta"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Gamma · Y</span><b id="gamma">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGamma"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Accel X</span><b id="ax">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAx"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Accel Y</span><b id="ay">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAy"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Accel Z</span><b id="az">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAz"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Compass</span><b id="compass">—</b></div><div class="slider-track"><div class="slider-fill" id="barCompass"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Abs. α</span><b id="absAlpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAbsAlpha"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Gyro α</span><b id="gyroA">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroA"></div></div></div>
         </div>
         <div class="actions">
-          <button type="button" class="btn primary" id="motionStart">授權並啟動</button>
-          <button type="button" class="btn" id="motionStop">停止</button>
+          <button type="button" class="btn stop" id="motionStop">停止</button>
         </div>
         <div class="row"><span class="k">事件頻率</span><span class="v" id="motionHz">—</span></div>
       </section>
 
       <section class="card">
         <h2>相機控制</h2>
-        <p class="desc">前置／後置切換、解析度與影像預覽</p>
+        <p class="desc">頂欄啟動；此處可切換鏡頭／關閉</p>
         <div class="actions">
           <select id="cameraFacing" aria-label="相機鏡頭">
             <option value="environment">後置相機</option>
@@ -413,9 +460,8 @@
             <option value="hd">HD 1280×720</option>
             <option value="fullhd">Full HD 1920×1080</option>
           </select>
-          <button type="button" class="btn primary" id="cameraStart">啟動相機</button>
           <button type="button" class="btn" id="cameraSwitch">切換鏡頭</button>
-          <button type="button" class="btn stop" id="cameraStop">關閉</button>
+          <button type="button" class="btn stop" id="cameraStop">停止</button>
         </div>
         <div class="previewbox">
           <video id="cameraVideo" autoplay playsinline webkit-playsinline muted class="hidden"></video>
@@ -439,28 +485,27 @@
 
       <section class="card">
         <h2>定位 GPS</h2>
-        <p class="desc">單次定位或持續更新；位置屬敏感資料</p>
+        <p class="desc">頂欄啟動後持續追蹤</p>
         <div class="readings">
-          <div class="reading"><small>Latitude</small><b id="lat">—</b></div>
-          <div class="reading"><small>Longitude</small><b id="lon">—</b></div>
-          <div class="reading"><small>Accuracy</small><b id="accuracy">—</b></div>
+          <div class="gauge"><div class="gauge-head"><span>Latitude</span><b id="lat">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barLat"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Longitude</span><b id="lon">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barLon"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Accuracy</span><b id="accuracy">—</b></div><div class="slider-track"><div class="slider-fill" id="barAccuracy"></div></div></div>
         </div>
         <div class="actions">
-          <button type="button" class="btn primary" id="gpsOnce">取得位置</button>
-          <button type="button" class="btn" id="gpsWatch">持續追蹤</button>
           <button type="button" class="btn stop" id="gpsStop">停止</button>
         </div>
       </section>
 
       <section class="card">
         <h2>麥克風與音量</h2>
-        <p class="desc">本機音量指標，不錄音、不上傳音訊</p>
+        <p class="desc">本機音量指標，不錄音、不上傳</p>
+        <div class="gauge">
+          <div class="gauge-head"><span>音量 RMS</span><b id="micValue">—</b></div>
+          <div class="slider-track"><div class="slider-fill" id="micMeter"></div></div>
+        </div>
         <div class="actions">
-          <button type="button" class="btn primary" id="micStart">啟動麥克風</button>
           <button type="button" class="btn stop" id="micStop">停止</button>
         </div>
-        <div class="meter"><i id="micMeter"></i></div>
-        <div class="row"><span class="k">音量 RMS</span><span class="v" id="micValue">—</span></div>
       </section>
 
       <section class="card">
@@ -496,10 +541,9 @@
 
       <section class="card">
         <h2>螢幕分享</h2>
-        <p class="desc">由使用者明確選擇分享分頁、視窗或整個螢幕</p>
+        <p class="desc">由頂欄「全部啟動」一併請求（桌面較完整）</p>
         <div class="actions">
-          <button type="button" class="btn primary" id="screenStart">選擇分享畫面</button>
-          <button type="button" class="btn stop" id="screenStop">停止分享</button>
+          <button type="button" class="btn stop" id="screenStop">停止</button>
         </div>
         <div id="screenInfo2" class="muted">尚未分享</div>
       </section>
@@ -874,10 +918,10 @@
 
       function applyEuler(eul, abs) {
         if (!eul) return;
-        $('alpha').textContent = fmt(eul.alpha);
-        $('beta').textContent = fmt(eul.beta);
-        $('gamma').textContent = fmt(eul.gamma);
-        if (abs) $('absAlpha').textContent = fmt(eul.alpha);
+        setSensor('alpha', 'barAlpha', eul.alpha, { min: 0, max: 360 });
+        setSensor('beta', 'barBeta', eul.beta, { min: -180, max: 180, bipolar: true });
+        setSensor('gamma', 'barGamma', eul.gamma, { min: -90, max: 90, bipolar: true });
+        if (abs) setSensor('absAlpha', 'barAbsAlpha', eul.alpha, { min: 0, max: 360 });
         state.data.orientation = {
           alpha: eul.alpha,
           beta: eul.beta,
@@ -913,22 +957,22 @@
           } catch (_) {}
         };
         open('Accelerometer', window.Accelerometer, (s) => {
-          $('ax').textContent = fmt(s.x);
-          $('ay').textContent = fmt(s.y);
-          $('az').textContent = fmt(s.z);
+          setSensor('ax', 'barAx', s.x, { min: -20, max: 20, bipolar: true });
+          setSensor('ay', 'barAy', s.y, { min: -20, max: 20, bipolar: true });
+          setSensor('az', 'barAz', s.z, { min: -20, max: 20, bipolar: true });
           state.data.accel = { x: s.x, y: s.y, z: s.z, gravity: true };
           markMotionSample();
         });
         open('GravitySensor', window.GravitySensor, (s) => {
           if (state.data.accel) return;
-          $('ax').textContent = fmt(s.x);
-          $('ay').textContent = fmt(s.y);
-          $('az').textContent = fmt(s.z);
+          setSensor('ax', 'barAx', s.x, { min: -20, max: 20, bipolar: true });
+          setSensor('ay', 'barAy', s.y, { min: -20, max: 20, bipolar: true });
+          setSensor('az', 'barAz', s.z, { min: -20, max: 20, bipolar: true });
           state.data.gravity = { x: s.x, y: s.y, z: s.z };
           markMotionSample();
         });
         open('Gyroscope', window.Gyroscope, (s) => {
-          $('gyroA').textContent = fmt(s.x);
+          setSensor('gyroA', 'barGyroA', s.x, { min: -10, max: 10, bipolar: true });
           state.data.gyro = { x: s.x, y: s.y, z: s.z };
           markMotionSample();
         });
@@ -940,14 +984,14 @@
         });
         open('AbsoluteOrientationSensor', window.AbsoluteOrientationSensor, (s) => {
           const eul = quatToEuler(s.quaternion || [0, 0, 0, 1]);
-          $('absAlpha').textContent = fmt(eul.alpha);
+          setSensor('absAlpha', 'barAbsAlpha', eul.alpha, { min: 0, max: 360 });
           state.data.absOrient = eul;
           markMotionSample();
         });
         open('Magnetometer', window.Magnetometer, (s) => {
           let heading = Math.atan2(s.y, s.x) * 180 / Math.PI;
           if (heading < 0) heading += 360;
-          $('compass').textContent = fmt(heading, 1) + '°';
+          setSensor('compass', 'barCompass', heading, { min: 0, max: 360, digits: 1, suffix: '°' });
           state.data.magnetometer = { x: s.x, y: s.y, z: s.z, heading };
           markMotionSample();
         });
@@ -1143,6 +1187,47 @@
         return v == null || Number.isNaN(Number(v)) ? null : Number(v);
       }
 
+      function setBar(barId, value, { min = 0, max = 1, bipolar = false } = {}) {
+        const el = $(barId);
+        if (!el) return;
+        if (value == null || Number.isNaN(Number(value))) {
+          el.style.left = bipolar ? '50%' : '0';
+          el.style.width = '0';
+          el.classList.remove('neg');
+          return;
+        }
+        const v = Number(value);
+        if (bipolar) {
+          const span = Math.max(Math.abs(min), Math.abs(max)) || 1;
+          const pct = Math.max(-1, Math.min(1, v / span)) * 50;
+          if (pct >= 0) {
+            el.style.left = '50%';
+            el.style.width = pct + '%';
+            el.classList.remove('neg');
+          } else {
+            el.style.left = (50 + pct) + '%';
+            el.style.width = (-pct) + '%';
+            el.classList.add('neg');
+          }
+          return;
+        }
+        const pct = ((v - min) / (max - min)) * 100;
+        el.style.left = '0';
+        el.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        el.classList.remove('neg');
+      }
+
+      function setSensor(textId, barId, value, opts) {
+        const n = num(value);
+        const el = $(textId);
+        if (el) {
+          if (n == null) el.textContent = '—';
+          else if (opts && opts.suffix) el.textContent = fmt(n, opts.digits ?? 2) + opts.suffix;
+          else el.textContent = fmt(n, opts && opts.digits != null ? opts.digits : 2);
+        }
+        if (barId) setBar(barId, n, opts || {});
+      }
+
       function orient(e) {
         state.motionPackets++;
         const alpha = num(e.alpha);
@@ -1153,10 +1238,10 @@
           state.motionNullEvents++;
           return;
         }
-        if (alpha != null) $('alpha').textContent = fmt(alpha);
-        if (beta != null) $('beta').textContent = fmt(beta);
-        if (gamma != null) $('gamma').textContent = fmt(gamma);
-        if (heading != null) $('compass').textContent = fmt(heading, 1) + '°';
+        if (alpha != null) setSensor('alpha', 'barAlpha', alpha, { min: 0, max: 360 });
+        if (beta != null) setSensor('beta', 'barBeta', beta, { min: -180, max: 180, bipolar: true });
+        if (gamma != null) setSensor('gamma', 'barGamma', gamma, { min: -90, max: 90, bipolar: true });
+        if (heading != null) setSensor('compass', 'barCompass', heading, { min: 0, max: 360, digits: 1, suffix: '°' });
         state.data.orientation = {
           alpha: e.alpha,
           beta: e.beta,
@@ -1174,9 +1259,9 @@
           state.motionNullEvents++;
           return;
         }
-        if (alpha != null) $('absAlpha').textContent = fmt(alpha);
+        if (alpha != null) setSensor('absAlpha', 'barAbsAlpha', alpha, { min: 0, max: 360 });
         if (e.absolute && alpha != null && state.data.orientation?.compassHeading == null) {
-          $('compass').textContent = fmt(alpha, 1) + '°';
+          setSensor('compass', 'barCompass', alpha, { min: 0, max: 360, digits: 1, suffix: '°' });
         }
         state.data.orientationAbsolute = {
           alpha: e.alpha,
@@ -1200,10 +1285,10 @@
           state.motionNullEvents++;
           return;
         }
-        if (x != null) $('ax').textContent = fmt(x);
-        if (y != null) $('ay').textContent = fmt(y);
-        if (z != null) $('az').textContent = fmt(z);
-        if (gyro != null) $('gyroA').textContent = fmt(gyro);
+        if (x != null) setSensor('ax', 'barAx', x, { min: -20, max: 20, bipolar: true });
+        if (y != null) setSensor('ay', 'barAy', y, { min: -20, max: 20, bipolar: true });
+        if (z != null) setSensor('az', 'barAz', z, { min: -20, max: 20, bipolar: true });
+        if (gyro != null) setSensor('gyroA', 'barGyroA', gyro, { min: -10, max: 10, bipolar: true });
         state.data.motion = {
           acceleration: { x: raw.x, y: raw.y, z: raw.z },
           includingGravity: { x: g.x, y: g.y, z: g.z },
@@ -1293,6 +1378,18 @@
         stopGenericSensors();
         state.motion = false;
         $('motionHz').textContent = '—';
+        ['alpha', 'beta', 'gamma', 'ax', 'ay', 'az', 'compass', 'absAlpha', 'gyroA'].forEach((id) => {
+          if ($(id)) $(id).textContent = '—';
+        });
+        setBar('barAlpha', null, { min: 0, max: 360 });
+        setBar('barBeta', null, { min: -180, max: 180, bipolar: true });
+        setBar('barGamma', null, { min: -90, max: 90, bipolar: true });
+        setBar('barAx', null, { min: -20, max: 20, bipolar: true });
+        setBar('barAy', null, { min: -20, max: 20, bipolar: true });
+        setBar('barAz', null, { min: -20, max: 20, bipolar: true });
+        setBar('barCompass', null, { min: 0, max: 360 });
+        setBar('barAbsAlpha', null, { min: 0, max: 360 });
+        setBar('barGyroA', null, { min: -10, max: 10, bipolar: true });
         scan();
         if (write) {
           log('Motion stopped');
@@ -1353,8 +1450,8 @@
             sum += v * v;
           }
           const rms = Math.sqrt(sum / dataArr.length);
-          $('micMeter').style.width = Math.min(100, rms * 300) + '%';
-          $('micValue').textContent = (rms * 100).toFixed(1) + '%';
+          const pct = Math.min(100, rms * 300);
+          setSensor('micValue', 'micMeter', pct, { min: 0, max: 100, digits: 1, suffix: '%' });
           state.data.microphone = { rms: Number(rms.toFixed(4)) };
           packet();
           state.raf = requestAnimationFrame(tick);
@@ -1453,9 +1550,9 @@
       // GPS 定位
       function gpsUpdate(p) {
         const c = p.coords;
-        $('lat').textContent = fmt(c.latitude, 6);
-        $('lon').textContent = fmt(c.longitude, 6);
-        $('accuracy').textContent = fmt(c.accuracy, 1) + ' m';
+        setSensor('lat', 'barLat', c.latitude, { min: -90, max: 90, bipolar: true, digits: 6 });
+        setSensor('lon', 'barLon', c.longitude, { min: -180, max: 180, bipolar: true, digits: 6 });
+        setSensor('accuracy', 'barAccuracy', c.accuracy, { min: 0, max: 100, digits: 1, suffix: ' m' });
         state.data.gps = {
           latitude: c.latitude,
           longitude: c.longitude,
@@ -1582,8 +1679,8 @@
           try { state.audio.close(); } catch (_) {}
         }
         state.audio = null;
-        $('micMeter').style.width = '0';
-        $('micValue').textContent = '—';
+        setBar('micMeter', null, { min: 0, max: 100 });
+        if ($('micValue')) $('micValue').textContent = '—';
         scan();
         if (write) {
           log('Microphone stopped');
@@ -1888,6 +1985,12 @@
             }
           }
 
+          try {
+            if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) {
+              await screenStart();
+            }
+          } catch (_) {}
+
           try { await battery(false); } catch (_) {}
           scan();
           if (fails.length) {
@@ -1914,9 +2017,7 @@
         };
 
         on('refresh', startAll);
-        on('motionStart', motionStart);
         on('motionStop', () => motionStop(true));
-        on('cameraStart', cameraStart);
         on('cameraSwitch', () => {
           $('cameraFacing').value = $('cameraFacing').value === 'user' ? 'environment' : 'user';
           const label = $('cameraFacing').value === 'user' ? '前置' : '後置';
@@ -1932,17 +2033,13 @@
         on('vibDouble', () => vibrate([70, 80, 70]));
         on('vibLong', () => vibrate(400));
         on('vibStop', () => vibrate(0));
-        on('gpsOnce', gpsOnce);
-        on('gpsWatch', gpsWatch);
         on('gpsStop', () => gpsStop(true));
-        on('micStart', micStart);
         on('micStop', () => micStop(true));
         on('batteryRefresh', () => battery(true));
         on('btBtn', () => peripheral('bluetooth'));
         on('usbBtn', () => peripheral('usb'));
         on('serialBtn', () => peripheral('serial'));
         on('nfcBtn', () => peripheral('nfc'));
-        on('screenStart', screenStart);
         on('screenStop', () => screenStop(true));
         on('stopAll', stopAll);
         on('export', exportJSON);
