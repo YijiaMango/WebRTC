@@ -239,57 +239,75 @@
       max-width: 42%;
       font-family: inherit;
     }
-    .readings {
-      flex: 1 1 auto;
+    .params > .readings {
+      flex: 4 1 0;
+    }
+    .params > .gauge,
+    .params > .readings.cols3 {
+      flex: 1 1 0;
       min-height: 0;
-      display: flex;
-      flex-wrap: wrap;
-      align-content: stretch;
+    }
+    .params > .tiles {
+      flex: 2 1 0;
+      min-height: 0;
+    }
+    .readings {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      grid-auto-rows: 1fr;
       gap: 3px;
       overflow: hidden;
     }
     .readings > .gauge {
-      flex: 1 1 calc(33.333% - 3px);
-      min-width: calc(33.333% - 3px);
+      min-width: 0;
       min-height: 0;
+      grid-column: span 2;
+    }
+    .readings > .gauge:nth-child(10),
+    .readings > .gauge:nth-child(11) {
+      grid-column: span 3;
     }
     .readings.cols3 {
-      flex: 0 0 auto;
+      grid-template-columns: repeat(3, 1fr);
     }
     .readings.cols3 > .gauge {
-      flex: 1 1 calc(33.333% - 3px);
+      grid-column: auto;
     }
     .gauge {
       min-height: 0;
       background: rgba(18, 16, 14, 0.65);
       border: 1px solid var(--stage-800);
       border-radius: 7px;
-      padding: 3px 5px;
+      padding: 4px 5px;
       display: flex;
       flex-direction: column;
-      justify-content: center;
-      gap: 2px;
+      justify-content: flex-start;
+      gap: 3px;
     }
     .gauge-head {
       display: flex;
       justify-content: space-between;
+      align-items: baseline;
       gap: 4px;
       font-size: 9px;
+      flex: 0 0 auto;
     }
     .gauge-head span { color: var(--stage-500); }
     .gauge-head b {
-      font-size: 10px;
+      font-size: 11px;
       font-variant-numeric: tabular-nums;
       color: var(--spot-300);
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
     }
     .slider-track {
       position: relative;
-      height: 6px;
+      min-height: 10px;
+      height: auto;
       background: var(--stage-800);
-      border-radius: 99px;
+      border-radius: 5px;
       overflow: hidden;
-      flex: 0 0 auto;
+      flex: 1 1 auto;
     }
     .slider-track.bipolar::before {
       content: '';
@@ -309,22 +327,27 @@
       left: 0;
       width: 0;
       background: linear-gradient(90deg, var(--spot-600), var(--spot));
-      border-radius: 99px;
+      border-radius: 5px;
       z-index: 2;
     }
     .slider-fill.neg { background: linear-gradient(90deg, var(--spot), var(--spot-300)); }
     .tiles {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
+      grid-auto-rows: 1fr;
       gap: 3px;
-      flex: 0 0 auto;
+      align-content: stretch;
     }
     .tile {
+      min-height: 0;
       background: rgba(18, 16, 14, 0.65);
       border: 1px solid var(--stage-800);
       border-radius: 6px;
       padding: 3px 4px;
       text-align: center;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
     }
     .tile small { display: block; color: var(--stage-500); font-size: 8px; }
     .tile b { font-size: 9px; }
@@ -470,8 +493,6 @@
       <span class="hidden"><i class="dot" id="jsDot"></i><span id="jsStatus">JS</span></span>
       <button type="button" class="btn primary hit" id="refresh">啟動</button>
       <button type="button" class="btn stop hit" id="stopAll">停止</button>
-      <button type="button" class="btn hit" id="export">JSON</button>
-      <button type="button" class="btn hit" id="copy">複製</button>
     </div>
 
     <div class="main">
@@ -1244,8 +1265,6 @@
           const model = (hints && hints.model) || apple?.label || androidModel || '';
           const platform = osName || n.platform || '未知';
           const isSec = safeCheck(() => window.isSecureContext, false);
-          const tz = safeCheck(() => Intl.DateTimeFormat().resolvedOptions().timeZone, '未知');
-          const langs = safeCheck(() => (n.languages || []).join(', ') || n.language, n.language);
           const vv = window.visualViewport;
           const insets = safeAreaInsets();
           const media = await listMediaInputs();
@@ -1258,7 +1277,7 @@
           $('network').textContent = n.onLine
             ? ('Online' + (conn?.effectiveType ? ` · ${conn.effectiveType}` : '') + (conn?.type ? ` · ${conn.type}` : ''))
             : 'Offline';
-          $('phoneModel').textContent = model || (apple ? apple.label : (hints ? 'UA-CH 無 model（桌面常見）' : '未公開（精簡 UA）'));
+          $('phoneModel').textContent = model || (apple ? apple.label : '—');
           $('osLine').textContent = `${osName}${osVer ? ' ' + osVer : ''}`;
           $('secure').textContent = isSec
             ? (window.top !== window ? 'Secure · iframe' : 'Secure context')
@@ -1269,14 +1288,10 @@
 
           if ($('deviceInfo')) {
             $('deviceInfo').textContent = [
-              `UA-CH ${hints?.model || '—'} mobile=${hints ? hints.mobile : '?'}`,
-              `UA ${ua}`,
               `CPU ${n.hardwareConcurrency ?? '—'} MEM ${n.deviceMemory ?? '—'}GB touch ${n.maxTouchPoints ?? 0}`,
               `GL ${gpuLabel}`,
               `GPU ${gpu2 ? [gpu2.vendor, gpu2.architecture, gpu2.device].filter(Boolean).join(' ') : '—'}`,
               `VP ${window.innerWidth}x${window.innerHeight} SCR ${screen.width}x${screen.height} DPR ${window.devicePixelRatio}`,
-              `lang ${langs} tz ${tz}`,
-              `perm ${Object.entries(perms).map(([k, v]) => k[0] + ':' + v[0]).join(' ')}`,
               `cam ${media.video.map((d) => d.label).join('/') || '—'}`,
               `mic ${media.audio.map((d) => d.label).join('/') || '—'}`
             ].join('\n');
@@ -2260,8 +2275,6 @@
         on('vibLong', () => vibrate(400));
         on('batteryRefresh', () => battery(true));
         on('stopAll', stopAll);
-        on('export', exportJSON);
-        on('copy', () => copyText(JSON.stringify(state.data, null, 2), '已複製狀態 JSON'));
         ensureDeviceId();
         setLinkUi(false);
         const idEl = $('deviceId');
