@@ -210,71 +210,11 @@ def _pick_primary(rows):
 	return did, flat
 
 
-def _flush_tables(scriptOp):
-	global _dirty
-	with _lock:
-		if not _dirty:
-			return
-		rows = [(k, copy.deepcopy(v)) for k, v in _latest.items()]
-		_dirty = False
-
-	# storage：給 expression / Script CHOP 用
-	try:
-		scriptOp.store('latest', {k: v for k, v in rows})
-		scriptOp.store('deviceIds', [k for k, _ in rows])
-	except Exception:
-		pass
-
-	# 1) 完整 JSON
-	tin = _ensure_table(scriptOp, TABLE_IN)
-	tin.clear()
-	tin.appendRow(['raid', 'label', 'ts', 'json'])
-	flat_rows = []
-	for did, pack in rows:
-		tin.appendRow([
-			did,
-			pack.get('label', ''),
-			str(pack.get('ts', '')),
-			json.dumps(pack, ensure_ascii=False)
-		])
-		f = _flatten(pack)
-		f['raid'] = str(did)
-		f['deviceId'] = str(did)
-		f['label'] = str(pack.get('label') or '')
-		f['ts'] = pack.get('ts', '')
-		flat_rows.append((did, f))
-
-	# 2) 攤平寬表（每設備一列）
-	keys = []
-	seen = set()
-	for pref in ('raid', 'deviceId', 'label', 'ts') + tuple(_NUM_PRIORITY):
-		if pref not in seen:
-			keys.append(pref)
-			seen.add(pref)
-	for _, f in flat_rows:
-		for k in f.keys():
-			if k not in seen:
-				keys.append(k)
-				seen.add(k)
-	tflat = _ensure_table(scriptOp, TABLE_FLAT)
-	tflat.clear()
-	tflat.appendRow(keys)
-	for _, f in flat_rows:
-		tflat.appendRow([('' if f.get(k) is None else str(f.get(k))) for k in keys])
-
-	# 3) 主設備數值 name/value → DAT to CHOP（Channel per Row）
-	primary_id, primary_flat = _pick_primary(rows)
-	try:
-		scriptOp.store('primary', primary_id)
-		scriptOp.store('flat', primary_flat)
-	except Exception:
-		pass
-	tnum = _ensure_table(scriptOp, TABLE_NUM)
-	tnum.clear()
-	tnum.appendRow(['name', 'value'])
-	# 先優先欄，再其餘數值
+def _num_pairs(primary_flat):
+	"""sensor_num 列：(name, value) 有序列表"""
 	emitted = set()
 	ordered = list(_NUM_PRIORITY) + [k for k in primary_flat.keys() if k not in _NUM_PRIORITY]
+	pairs = []
 	for k in ordered:
 		if k in emitted:
 			continue
@@ -284,11 +224,127 @@ def _flush_tables(scriptOp):
 		if isinstance(v, bool):
 			v = 1 if v else 0
 		if _is_num(v):
-			tnum.appendRow([k, v])
+			pairs.append((k, float(v)))
 			emitted.add(k)
-		elif k in ('deviceId', 'label') and v != '':
-			# 非數也放字串列，CHOP 會略過或當 0；另存 storage
-			pass
+	return pairs
+
+
+def _flush_tables(scriptOp):
+	global _dirty
+	with _lock:
+		if not _dirty:
+			return
+		# 淺拷貝頂層即可；60Hz 下 deepcopy 整包太重
+		rows = []
+		for k, v in _latest.items():
+			pack = dict(v)
+			if isinstance(v.get('data'), dict):
+				pack['data'] = dict(v['data'])
+			if isinstance(v.get('live'), dict):
+				pack['live'] = dict(v['live'])
+			rows.append((k, pack))
+		_dirty = False
+
+	# storage：給 expression / Script CHOP 用
+	try:
+		scriptOp.store('latest', {k: v for k, v in rows})
+		scriptOp.store('deviceIds', [k for k, _ in rows])
+	except Exception:
+		pass
+
+	# 1) 完整 JSON（主設備優先；多機仍全寫）
+	tin = _ensure_table(scriptOp, TABLE_IN)
+	tin.clear()
+	tin.appendRow(['raid', 'label', 'ts', 'json'])
+	flat_rows = []
+	for did, pack in rows:
+		# json 欄只放精簡鍵，避免 60Hz 狂 serialize 巨型 deviceProbe
+		slim = {
+			'raid': did,
+			'deviceId': did,
+			'label': pack.get('label', ''),
+			'ts': pack.get('ts', ''),
+			'kind': pack.get('kind'),
+			'live': pack.get('live'),
+			'data': pack.get('data'),
+			'alpha': pack.get('alpha'),
+			'beta': pack.get('beta'),
+			'gamma': pack.get('gamma'),
+			'ax': pack.get('ax'),
+			'ay': pack.get('ay'),
+			'az': pack.get('az'),
+			'gx': pack.get('gx'),
+			'gy': pack.get('gy'),
+			'gz': pack.get('gz'),
+			'compass': pack.get('compass'),
+			'lat': pack.get('lat'),
+			'lon': pack.get('lon'),
+			'micPct': pack.get('micPct'),
+			'micRms': pack.get('micRms'),
+			'ptrX': pack.get('ptrX'),
+			'ptrY': pack.get('ptrY'),
+			'ptrP': pack.get('ptrP'),
+			'batt': pack.get('batt'),
+		}
+		tin.appendRow([
+			did,
+			pack.get('label', ''),
+			str(pack.get('ts', '')),
+			json.dumps(slim, ensure_ascii=False)
+		])
+		f = _flatten(pack)
+		f['raid'] = str(did)
+		f['deviceId'] = str(did)
+		f['label'] = str(pack.get('label') or '')
+		f['ts'] = pack.get('ts', '')
+		flat_rows.append((did, f))
+
+	# 2) 攤平寬表（每設備一列）— 只保留優先數值欄，降寬度
+	keys = ['raid', 'deviceId', 'label', 'ts'] + [k for k in _NUM_PRIORITY]
+	tflat = _ensure_table(scriptOp, TABLE_FLAT)
+	# 結構不變就原地改 cell，避免 clear 造成 CHOP 抖
+	need_rebuild = tflat.numRows != len(flat_rows) + 1 or tflat.numCols != len(keys)
+	if not need_rebuild:
+		for ci, k in enumerate(keys):
+			if str(tflat[0, ci]) != k:
+				need_rebuild = True
+				break
+	if need_rebuild:
+		tflat.clear()
+		tflat.appendRow(keys)
+		for _, f in flat_rows:
+			tflat.appendRow([('' if f.get(k) is None else str(f.get(k))) for k in keys])
+	else:
+		for ri, (_, f) in enumerate(flat_rows):
+			for ci, k in enumerate(keys):
+				tflat[ri + 1, ci] = '' if f.get(k) is None else str(f.get(k))
+
+	# 3) 主設備數值 name/value → DAT to CHOP（Channel per Row）
+	primary_id, primary_flat = _pick_primary(rows)
+	try:
+		scriptOp.store('primary', primary_id)
+		scriptOp.store('flat', primary_flat)
+	except Exception:
+		pass
+	pairs = _num_pairs(primary_flat)
+	tnum = _ensure_table(scriptOp, TABLE_NUM)
+	need_rebuild = tnum.numRows != len(pairs) + 1 or tnum.numCols < 2
+	if not need_rebuild:
+		if str(tnum[0, 0]) != 'name' or str(tnum[0, 1]) != 'value':
+			need_rebuild = True
+		else:
+			for i, (k, _) in enumerate(pairs):
+				if str(tnum[i + 1, 0]) != k:
+					need_rebuild = True
+					break
+	if need_rebuild:
+		tnum.clear()
+		tnum.appendRow(['name', 'value'])
+		for k, v in pairs:
+			tnum.appendRow([k, v])
+	else:
+		for i, (k, v) in enumerate(pairs):
+			tnum[i + 1, 1] = v
 
 
 def _ingest(obj):
@@ -640,9 +696,10 @@ def onCook(scriptOp):
 		scriptOp.clear()
 		scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'webrender', 'tables', 'error'])
 		scriptOp.appendRow(list(row))
-	# 有 client：約 30Hz 輪詢（delayFrames=2）；閒置放慢，別把專案 FPS 砍半
+	# 有 client：每幀 cook（對齊 60FPS）；無資料時原地 skip flush，不重寫大表
+	# 閒置放慢，避免空轉吃 FPS
 	if st == 'run':
-		delay = 2 if c > 0 else 20
+		delay = 1 if c > 0 else 20
 		try:
 			run(
 				"op(%r).cook(force=True)" % scriptOp.path,
