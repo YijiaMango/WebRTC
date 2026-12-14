@@ -1144,7 +1144,6 @@
         const ff = s.frontFps > 0 ? s.frontFps : 0;
         const fps = Math.round(rf && ff ? (rf + ff) / 2 : (rf || ff || 0));
         if (fps > 0) parts.push(fps + 'fps');
-        if (s.uplinkHz > 0) parts.push(s.uplinkHz + 'Hz');
         el.textContent = parts.length ? parts.join(' · ') : '—';
       }
 
