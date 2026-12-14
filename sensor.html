@@ -936,6 +936,7 @@
           idEl.textContent = id;
           idEl.title = topicDev(id);
         }
+        paintLiveFlags();
       }
 
       function gcdInt(a, b) {
@@ -1742,47 +1743,17 @@
           const hasVib = safeCheck(() => typeof n.vibrate === 'function', false);
           if ($('vibSupport')) $('vibSupport').textContent = hasVib ? 'OK' : 'NO';
 
-          const apis = [
-            ['Orient', safeCheck(() => 'DeviceOrientationEvent' in window)],
-            ['Motion', safeCheck(() => 'DeviceMotionEvent' in window)],
-            ['OriPerm', safeCheck(() => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')],
-            ['Geo', safeCheck(() => !!n.geolocation)],
-            ['GUM', safeCheck(() => typeof n.mediaDevices?.getUserMedia === 'function')],
-            ['Vib', hasVib],
-            ['Batt', safeCheck(() => typeof n.getBattery === 'function')],
-            ['BT', safeCheck(() => !!n.bluetooth)],
-            ['USB', safeCheck(() => !!n.usb)],
-            ['Serial', safeCheck(() => !!n.serial)],
-            ['NFC', safeCheck(() => 'NDEFReader' in window)],
-            ['ScrCap', safeCheck(() => typeof n.mediaDevices?.getDisplayMedia === 'function')],
-            ['Pad', safeCheck(() => typeof n.getGamepads === 'function')],
-            ['GenSens', safeCheck(() => ('Accelerometer' in window) || ('Gyroscope' in window))],
-            ['AbsOri', safeCheck(() => 'AbsoluteOrientationSensor' in window)],
-            ['UAHints', !!hints],
-            ['WebGPU', !!n.gpu],
-            ['WebRTC', safeCheck(() => !!window.RTCPeerConnection)],
-            ['WS', safeCheck(() => !!window.WebSocket)],
-            ['HID', safeCheck(() => !!n.hid)],
-            ['XR', safeCheck(() => !!n.xr)],
-            ['NetInfo', !!conn]
-          ];
+          // 能力旗標只進 probe，不佔底部列（跟 DEV 重複）
+          state.apiFlags = {
+            orient: safeCheck(() => 'DeviceOrientationEvent' in window),
+            motion: safeCheck(() => 'DeviceMotionEvent' in window),
+            geo: safeCheck(() => !!n.geolocation),
+            gum: safeCheck(() => typeof n.mediaDevices?.getUserMedia === 'function'),
+            vib: hasVib,
+            batt: safeCheck(() => typeof n.getBattery === 'function')
+          };
 
-          const boolTile = (k, v) =>
-            `<div class="tile bool" title="${k}"><small>${k}</small><i class="box${v ? ' on' : ''}" aria-hidden="true"></i></div>`;
-
-          if ($('overview')) {
-            const live = [
-              ['CAM', !!(state.cameraRear || state.cameraFront || state.camera)],
-              ['IMU', state.motion],
-              ['MIC', !!state.mic],
-              ['GPS', state.gps !== null],
-              ['SCR', !!state.screen],
-              ['VIB', hasVib]
-            ];
-            $('overview').innerHTML = live.concat(apis)
-              .map(([k, v]) => boolTile(k, !!v))
-              .join('');
-          }
+          paintLiveFlags();
 
           state.deviceProbe = {
             model: model || null,
@@ -2113,6 +2084,7 @@
         state.data.camera = rear || front || null;
         state.camera = state.cameraRear || state.cameraFront || null;
         paintCamInfo();
+        paintLiveFlags();
       }
 
       function mountCameraFacing(stream, facing) {
@@ -2495,11 +2467,28 @@
         toast(pattern === 0 ? '已停止震動' : (ok ? '已觸發震動' : '系統未接受震動指令'), ok ? 'ok' : 'info');
       }
 
+      function paintLiveFlags() {
+        const el = $('overview');
+        if (!el) return;
+        const tile = (k, v) =>
+          `<div class="tile bool" title="${k}"><small>${k}</small><i class="box${v ? ' on' : ''}" aria-hidden="true"></i></div>`;
+        const live = [
+          ['鏡頭', !!(state.cameraRear || state.cameraFront || state.camera)],
+          ['姿態', !!state.motion],
+          ['麥克', !!state.mic],
+          ['定位', state.gps !== null],
+          ['燈光', !!state.torchOn],
+          ['上報', !!state.linkOn]
+        ];
+        el.innerHTML = live.map(([k, v]) => tile(k, !!v)).join('');
+      }
+
       function setTorchUi(on) {
         state.torchOn = !!on;
         const btn = $('torchBtn');
         if (btn) btn.classList.toggle('on', state.torchOn);
         if (state.data) state.data.torch = state.torchOn;
+        paintLiveFlags();
       }
 
       function torchTracks() {
