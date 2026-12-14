@@ -672,8 +672,24 @@
         if (el) el.textContent = `[${t}] ${msg}\n` + el.textContent;
       }
 
-      function fmt(v, n = 2) {
+      function fmt(v, n = 1) {
         return v == null || Number.isNaN(Number(v)) ? '—' : Number(v).toFixed(n);
+      }
+
+      // 上報／顯示：浮點一律一位
+      function round1(v) {
+        if (v == null || typeof v === 'boolean' || typeof v === 'string') return v;
+        if (typeof v === 'number') {
+          if (!Number.isFinite(v)) return null;
+          return Math.round(v * 10) / 10;
+        }
+        if (Array.isArray(v)) return v.map(round1);
+        if (typeof v === 'object') {
+          const o = {};
+          for (const k of Object.keys(v)) o[k] = round1(v[k]);
+          return o;
+        }
+        return v;
       }
 
       function row(k, v) {
@@ -818,7 +834,7 @@
         const probe = state.deviceProbe || {};
         const aspect = deviceAspectInfo();
         const cam = d.camera || null;
-        return {
+        return round1({
           v: 1,
           kind: 'telemetry',
           deviceId: state.deviceId,
@@ -865,7 +881,7 @@
               orientation: aspect.orientation
             }
           }
-        };
+        });
       }
 
       function mqttPublish(topic, obj, retain = false) {
