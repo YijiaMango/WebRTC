@@ -156,31 +156,6 @@
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
     }
     .actions { display: flex; flex-wrap: wrap; gap: 6px; }
-    .hint {
-      margin: 0;
-      font-size: 11px;
-      color: var(--stage-500);
-      line-height: 1.45;
-    }
-    .hint code, .proto code {
-      color: var(--spot-300);
-      font-family: 'IBM Plex Mono', ui-monospace, monospace;
-      font-size: 11px;
-    }
-    .proto {
-      margin: 0;
-      padding: 10px;
-      border-radius: 8px;
-      border: 1px solid var(--stage-800);
-      background: rgba(18, 16, 14, 0.85);
-      font-family: 'IBM Plex Mono', ui-monospace, monospace;
-      font-size: 11px;
-      line-height: 1.45;
-      color: var(--stage-300);
-      white-space: pre-wrap;
-      overflow: auto;
-      max-height: 220px;
-    }
     .stats {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -278,20 +253,12 @@
           <div class="stat"><small>已知設備</small><b id="nKnown">0</b></div>
           <div class="stat"><small>轉發/秒</small><b id="nRate">0</b></div>
         </div>
-        <p class="hint">
-          1. TD：WebSocket DAT → Active On、Server 模式、Port <code>9988</code><br>
-          2. 本機開此頁按「開始接收」——依手機 IID 自動分設備<br>
-          3. 手機 <code>sensor.html</code> 按「啟動」自動上報（每台固定 IID）<br>
-          4. 本頁把每包 JSON 一行轉到 TD；也可讀 <code>window.YijiaGroundHub</code>
-        </p>
-        <h2>協定</h2>
-        <pre class="proto" id="proto"></pre>
       </aside>
 
       <section class="panel">
         <h2>DEVICES <span class="sub" id="devSub">等待連線</span></h2>
         <div class="devices" id="devices">
-          <div class="empty" id="empty">尚未有設備。手機開 SensorHub 按啟動，IID 會自動出現。</div>
+          <div class="empty" id="empty">尚無設備</div>
         </div>
       </section>
     </div>
@@ -315,19 +282,6 @@
         listening: false
       };
       window.YijiaGroundHub = hub;
-
-      $('proto').textContent = [
-        'Broker  ' + MQTT_URL,
-        'Sub     ' + TOPIC_ROOT + '/#',
-        'Dev     ' + TOPIC_ROOT + '/dev/{deviceId}',
-        'Pres    ' + TOPIC_ROOT + '/presence/{deviceId}',
-        '',
-        'envelope =',
-        '{ v, kind: hello|telemetry|bye, deviceId, label, ts, live, data }',
-        '',
-        'TD 收到：一行 JSON（UTF-8 text frame）',
-        '也可輪詢 window.YijiaGroundHub.devices'
-      ].join('\n');
 
       function setDot(id, on, warn) {
         const el = $(id);
@@ -407,7 +361,7 @@
 
         const root = $('devices');
         if (!list.length) {
-          root.innerHTML = '<div class="empty" id="empty">尚未有設備。手機開 SensorHub 按啟動，IID 會自動出現。</div>';
+          root.innerHTML = '<div class="empty" id="empty">尚無設備</div>';
           return;
         }
         const empty = $('empty');
