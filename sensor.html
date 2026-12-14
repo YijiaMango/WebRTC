@@ -60,7 +60,9 @@
         linear-gradient(160deg, #12100e, #1a1714 50%, #15120f);
     }
     #touchMark {
-      position: absolute;
+      position: fixed;
+      left: 0;
+      top: 0;
       width: 18px;
       height: 18px;
       margin: -9px 0 0 -9px;
@@ -69,7 +71,8 @@
       box-shadow: 0 0 0 3px rgba(212, 161, 74, 0.2);
       pointer-events: none;
       opacity: 0;
-      transition: opacity 0.12s ease;
+      z-index: 200; /* 永遠最上層 */
+      transition: opacity 0.15s ease;
     }
     #touchMark.on { opacity: 1; }
     #hub {
@@ -463,7 +466,8 @@
   </style>
 </head>
 <body>
-  <div id="touchLayer"><div id="touchMark"></div></div>
+  <div id="touchLayer"></div>
+  <div id="touchMark" aria-hidden="true"></div>
 
   <div id="hub">
     <div class="topbar">
@@ -2195,7 +2199,20 @@
         }
       }
 
-      // 觸控／指標測試（全螢幕 touchLayer）→ 右欄 Tx/Ty/P slider
+      let markHideTimer = null;
+      function showTouchMark(clientX, clientY) {
+        const mark = $('touchMark');
+        if (!mark) return;
+        mark.style.left = clientX + 'px';
+        mark.style.top = clientY + 'px';
+        mark.classList.add('on');
+        clearTimeout(markHideTimer);
+        markHideTimer = setTimeout(() => {
+          mark.classList.remove('on');
+        }, 1000);
+      }
+
+      // 觸控／指標 → 右欄 Tx/Ty/P；游標最上層，停 1 秒消失
       function pointer(e) {
         const x = Math.round(e.clientX);
         const y = Math.round(e.clientY);
@@ -2208,12 +2225,7 @@
         setSensor('ptrX', 'barPtrX', x, { min: 0, max: w, digits: 0 });
         setSensor('ptrY', 'barPtrY', y, { min: 0, max: h, digits: 0 });
         setSensor('ptrP', 'barPtrP', p == null ? 0 : p, { min: 0, max: 1, digits: 1 });
-        const mark = $('touchMark');
-        if (mark) {
-          mark.style.left = e.clientX + 'px';
-          mark.style.top = e.clientY + 'px';
-          mark.classList.add('on');
-        }
+        showTouchMark(e.clientX, e.clientY);
         state.data.pointer = round1({
           type: e.pointerType,
           x,
@@ -2567,16 +2579,19 @@
         window.addEventListener('beforeunload', () => linkDisconnect(true));
 
         const pad = $('touchLayer') || document.body;
-        const onMove = (e) => {
-          if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.buttons) pointer(e);
-        };
         pad.addEventListener('pointerdown', (e) => {
           try { pad.setPointerCapture(e.pointerId); } catch (_) {}
           pointer(e);
         });
-        pad.addEventListener('pointermove', onMove);
-        pad.addEventListener('pointerup', pointer);
-        pad.addEventListener('pointercancel', () => {
+        window.addEventListener('pointermove', (e) => {
+          showTouchMark(e.clientX, e.clientY);
+          if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.buttons) pointer(e);
+        }, { passive: true });
+        window.addEventListener('pointerup', (e) => {
+          if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.button === 0) pointer(e);
+        });
+        window.addEventListener('pointercancel', () => {
+          clearTimeout(markHideTimer);
           const mark = $('touchMark');
           if (mark) mark.classList.remove('on');
         });
