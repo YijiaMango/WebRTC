@@ -148,8 +148,8 @@
     .main {
       min-height: 0;
       display: grid;
-      /* 三欄：CAM/DEV=1–2，LIVE=3，flags=1–3；CAM 列高跟鏡頭比例 */
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr);
+      /* CAM後上/前下=欄1；LIVE=2–3；DEV/布林=1–3 */
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr) auto;
       gap: 4px;
     }
@@ -634,7 +634,7 @@
       </section>
 
       <section class="panel params">
-        <h2>LIVE <span class="sub" id="motionHz">—</span></h2>
+        <h2>OSC <span class="sub" id="motionHz">—</span></h2>
         <div class="readings" id="motionGauges">
           <div class="gauge"><div class="gauge-head"><span>α</span><b id="alpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAlpha"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>β</span><b id="beta">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barBeta"></div></div></div>
