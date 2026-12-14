@@ -256,8 +256,43 @@
     .cam-tools {
       display: flex;
       flex-wrap: wrap;
-      gap: 3px;
-      align-items: center;
+      gap: 4px;
+      align-items: stretch;
+    }
+    .btn.vib {
+      flex: 1 1 0;
+      min-width: 0;
+      gap: 4px;
+      min-height: 32px;
+      padding: 5px 6px;
+      border-color: rgba(212, 161, 74, 0.55);
+      background: linear-gradient(180deg, rgba(232, 200, 120, 0.22), rgba(212, 161, 74, 0.12));
+      color: var(--spot-300);
+      box-shadow: inset 0 0 0 1px rgba(232, 200, 120, 0.08);
+    }
+    .btn.vib:active {
+      background: var(--spot);
+      border-color: var(--spot);
+      color: var(--stage-950);
+    }
+    .btn.vib svg {
+      width: 12px;
+      height: 12px;
+      flex: 0 0 auto;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .btn.vib .lbl {
+      font-size: 9px;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .btn.vib.batt {
+      flex: 0 0 auto;
+      padding-inline: 8px;
     }
     select {
       background: #12100e;
@@ -602,10 +637,22 @@
           <div class="gauge"><div class="gauge-head"><span>P</span><b id="ptrP">—</b></div><div class="slider-track"><div class="slider-fill" id="barPtrP"></div></div></div>
         </div>
         <div class="cam-tools">
-          <button type="button" class="btn hit" id="vibShort">震</button>
-          <button type="button" class="btn hit" id="vibDouble">震×2</button>
-          <button type="button" class="btn hit" id="vibLong">長震</button>
-          <button type="button" class="btn hit" id="batteryRefresh">電</button>
+          <button type="button" class="btn vib hit" id="vibShort" title="短震">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h2l2-5 3 10 2-6 2 3h5"/></svg>
+            <span class="lbl">短震</span>
+          </button>
+          <button type="button" class="btn vib hit" id="vibDouble" title="雙震">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h1.5l1.5-4 2 8 1.5-5 1.5 3H12"/><path d="M13 12h1.5l1.5-4 2 8 1.5-5 1.5 3H22"/></svg>
+            <span class="lbl">雙震</span>
+          </button>
+          <button type="button" class="btn vib hit" id="vibLong" title="長震">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h3l2-6 3 12 3-9 2 5h7"/><path d="M20 7v10M22 9v6"/></svg>
+            <span class="lbl">長震</span>
+          </button>
+          <button type="button" class="btn vib batt hit" id="batteryRefresh" title="電池">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M19 10h2v4h-2"/><path d="M7 10v4M11 10v4"/></svg>
+            <span class="lbl">電量</span>
+          </button>
         </div>
       </section>
 
