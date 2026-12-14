@@ -7,11 +7,11 @@
 
 輸出: sensor_num（DAT to CHOP）
 
-唯一網址:
+唯一網址（全部 Pages）:
   https://yijiamango.github.io/WebRTC/sensor.html?edge=512
   https://yijiamango.github.io/WebRTC/ground.html?auto=1
-  http://127.0.0.1:8000/front.html
-  http://127.0.0.1:8000/rear.html
+  https://yijiamango.github.io/WebRTC/front.html
+  https://yijiamango.github.io/WebRTC/rear.html
 """
 
 import json
