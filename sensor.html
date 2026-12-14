@@ -220,37 +220,32 @@
       flex: 0 0 auto;
       align-self: stretch;
       width: 100%;
-      height: auto;
       min-height: 0;
-      /* 框比例＝鏡頭；欄位高度跟框走，下方不留空 */
-      aspect-ratio: var(--cam-ar, 3 / 4);
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 4px;
       border-radius: 8px;
       overflow: hidden;
-      background: #0a0908;
-      border: 1px solid var(--stage-800);
+      background: transparent;
+    }
+    /* 雙鏡頭：並排同尺寸，各顯示一次 */
+    .previewbox.dual {
+      grid-template-columns: 1fr 1fr;
     }
     .previewbox > video {
       width: 100%;
-      height: 100%;
-      /* 框已對齊鏡頭比例 → cover＝滿框且不裁（比例一致時） */
+      height: auto;
+      aspect-ratio: var(--cam-ar, 3 / 4);
       object-fit: cover;
       object-position: center;
       display: block;
       background: #0a0908;
+      border-radius: 8px;
+      border: 1px solid var(--stage-800);
+      min-width: 0;
     }
-    .previewbox > video.pip {
-      position: absolute;
-      right: 6px;
-      bottom: 6px;
-      width: 32%;
-      height: auto;
-      aspect-ratio: var(--cam-ar, 3 / 4);
-      object-fit: cover;
-      border-radius: 6px;
-      border: 1px solid rgba(232, 200, 120, 0.45);
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
-      z-index: 2;
-      background: #0a0908;
+    .previewbox > video.hidden {
+      display: none !important;
     }
     .cameraTag {
       position: absolute;
@@ -592,9 +587,9 @@
     <div class="main">
       <section class="panel cam">
         <h2>CAM <span class="sub" id="cameraInfo">off</span></h2>
-        <div class="previewbox">
+        <div class="previewbox" id="previewBox">
           <video id="cameraVideoRear" autoplay playsinline webkit-playsinline muted class="hidden"></video>
-          <video id="cameraVideoFront" autoplay playsinline webkit-playsinline muted class="hidden pip"></video>
+          <video id="cameraVideoFront" autoplay playsinline webkit-playsinline muted class="hidden"></video>
         </div>
       </section>
 
@@ -1921,7 +1916,13 @@
       function refreshCamUi() {
         const rear = state.data && state.data.cameras && state.data.cameras.environment;
         const front = state.data && state.data.cameras && state.data.cameras.user;
-        if ($('cameraInfo')) $('cameraInfo').textContent = (rear || front) ? 'on' : 'off';
+        const hasRear = !!(state.cameraRear || rear);
+        const hasFront = !!(state.cameraFront || front);
+        if ($('cameraInfo')) {
+          $('cameraInfo').textContent = hasRear && hasFront ? '後+前' : (hasRear || hasFront ? 'on' : 'off');
+        }
+        const box = $('previewBox') || document.querySelector('.previewbox');
+        if (box) box.classList.toggle('dual', hasRear && hasFront);
         syncUnifiedCamAspect();
         // 相容：主 camera = 後優先
         state.data.camera = rear || front || null;
