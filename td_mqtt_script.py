@@ -74,6 +74,10 @@ _ground_html = None
 _mqtt_js = None
 _script_path = None
 _filt = {}  # (raid, key) -> smoothed float
+# sensor_num / flat 欄位只增不減，避免 DAT→CHOP 通道數抖動
+_num_schema = list(_NUM_PRIORITY)  # ordered name 清單
+_num_hold = {}  # name -> last float
+_flat_schema = []  # ordered flat 欄
 
 
 def _set(status=None, stage=None, error=None):
@@ -135,6 +139,30 @@ def _clear_filt(did=None):
 	for k in list(_filt.keys()):
 		if k[0] == did:
 			_filt.pop(k, None)
+
+
+def _reset_schema():
+	"""Restart 時清空 sticky 欄／hold（保留優先欄骨架）。"""
+	global _num_schema, _num_hold, _flat_schema
+	_num_schema = list(_NUM_PRIORITY)
+	_num_hold = {}
+	_flat_schema = []
+
+
+def _schema_add(schema, name):
+	if name not in schema:
+		schema.append(name)
+
+
+def _num_touch(name, value):
+	"""登記／更新數值通道；缺值時仍靠 hold 輸出。"""
+	global _num_schema, _num_hold
+	name = str(name)
+	_schema_add(_num_schema, name)
+	if _is_num(value):
+		_num_hold[name] = float(value)
+	elif isinstance(value, bool):
+		_num_hold[name] = 1.0 if value else 0.0
 
 
 def _flatten(obj, prefix='', out=None):
@@ -314,17 +342,14 @@ def _flush_tables(scriptOp):
 			flat_rows[i] = (did, nf)
 			break
 
-	keys = []
-	seen = set()
-	for pref in ('raid', 'deviceId', 'label', 'ts') + tuple(_NUM_PRIORITY):
-		if pref not in seen:
-			keys.append(pref)
-			seen.add(pref)
+	# flat 欄只增不減
+	if not _flat_schema:
+		for pref in ('raid', 'deviceId', 'label', 'ts') + tuple(_NUM_PRIORITY):
+			_schema_add(_flat_schema, pref)
 	for _, f in flat_rows:
 		for k in f.keys():
-			if k not in seen:
-				keys.append(k)
-				seen.add(k)
+			_schema_add(_flat_schema, k)
+	keys = list(_flat_schema)
 	tflat = _ensure_table(scriptOp, TABLE_FLAT)
 	tflat.clear()
 	tflat.appendRow(keys)
@@ -336,25 +361,34 @@ def _flush_tables(scriptOp):
 		scriptOp.store('flat', smoothed if smoothed else primary_flat)
 	except Exception:
 		pass
+
+	# sensor_num：固定通道數——出現過的 name 永不刪，缺值用上次 hold（沒有則 0）
+	src = smoothed if smoothed else (primary_flat or {})
+	for k, v in src.items():
+		if isinstance(v, bool) or _is_num(v):
+			_num_touch(k, v)
+		elif k == 'ts' and v != '' and v is not None:
+			try:
+				_num_touch(k, float(v))
+			except Exception:
+				pass
+	# 確保優先欄永遠在表裡（即使還沒收到）
+	for k in _NUM_PRIORITY:
+		_schema_add(_num_schema, k)
 	tnum = _ensure_table(scriptOp, TABLE_NUM)
 	tnum.clear()
 	tnum.appendRow(['name', 'value'])
-	emitted = set()
-	src = smoothed if smoothed else primary_flat
-	ordered = list(_NUM_PRIORITY) + [k for k in src.keys() if k not in _NUM_PRIORITY]
-	for k in ordered:
-		if k in emitted:
-			continue
-		v = src.get(k)
-		if v is None:
-			continue
-		if isinstance(v, bool):
-			v = 1 if v else 0
-		if _is_num(v):
-			tnum.appendRow([k, v])
-			emitted.add(k)
-		elif k in ('deviceId', 'label') and v != '':
-			pass
+	for k in _num_schema:
+		if k in src and (isinstance(src[k], bool) or _is_num(src[k])):
+			v = src[k]
+			if isinstance(v, bool):
+				v = 1.0 if v else 0.0
+			else:
+				v = float(v)
+			_num_hold[k] = v
+		else:
+			v = _num_hold.get(k, 0.0)
+		tnum.appendRow([k, v])
 
 
 def _ingest(obj):
@@ -681,6 +715,8 @@ def onPulse(par):
 	if par.name != 'Restart':
 		return
 	_stop_servers()
+	_clear_filt()
+	_reset_schema()
 	_start_servers()
 	return
 
