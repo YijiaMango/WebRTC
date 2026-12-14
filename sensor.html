@@ -150,7 +150,8 @@
       min-height: 0;
       display: grid;
       grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-      grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+      /* cam 列跟預覽框長，底下空位給 DEV */
+      grid-template-rows: auto minmax(0, 1fr) auto;
       gap: 4px;
     }
     .panel {
@@ -188,7 +189,12 @@
       grid-column: 1;
       grid-row: 1;
       position: relative;
+      align-self: start;
+      width: 100%;
+      height: fit-content;
+      max-height: 100%;
       justify-content: flex-start;
+      gap: 4px;
     }
     .params {
       grid-column: 2;
@@ -211,13 +217,12 @@
     }
     .previewbox {
       position: relative;
-      flex: 0 1 auto;
-      align-self: center;
+      flex: 0 0 auto;
+      align-self: stretch;
       width: 100%;
       height: auto;
       min-height: 0;
-      max-height: 100%;
-      /* 框比例＝鏡頭，滿寬後高度跟比例走 → 無黑邊 */
+      /* 框比例＝鏡頭；欄位高度跟框走，下方不留空 */
       aspect-ratio: var(--cam-ar, 3 / 4);
       border-radius: 8px;
       overflow: hidden;
