@@ -3101,27 +3101,121 @@
         }, 1000);
       }
 
-      // 觸控／指標 → 右欄 Tx/Ty/P；游標最上層，停 1 秒消失
-      function pointer(e) {
-        const x = Math.round(e.clientX);
-        const y = Math.round(e.clientY);
-        const p = num(e.pressure);
+      // 觸控壓力：多數機 pressure 固定 0/0.5/1 → 用 force／接觸半徑當連續量
+      const touchById = Object.create(null);
+      let ptrRaf = 0;
+      let ptrLast = null;
+
+      function estimatePressure(src) {
+        if (!src) return 0;
+        const force = num(src.force);
+        const pressure = num(src.pressure);
+        const rx = num(src.radiusX) ?? num(src.width) ?? 0;
+        const ry = num(src.radiusY) ?? num(src.height) ?? 0;
+        const span = Math.max(rx, ry, 0);
+        // 指腹接觸約 6–50px；曲線拉高低壓靈敏度
+        const areaP = span > 0 ? Math.min(1, Math.pow(span / 22, 1.25)) : 0;
+        if (force != null && force > 0) {
+          return Math.min(1, Math.max(force, areaP * 0.85));
+        }
+        // 無 force 且 pressure 無資訊／二值化 → 全靠接觸面積
+        if (pressure == null || pressure === 0 || pressure === 0.5 || pressure === 1) {
+          if (areaP > 0) return areaP;
+          return pressure === 1 ? 0.28 : 0;
+        }
+        return Math.min(1, pressure * 0.5 + areaP * 0.8);
+      }
+
+      function paintPointerSample(sample) {
+        if (!sample) return;
+        const x = Math.round(sample.x);
+        const y = Math.round(sample.y);
+        const p = sample.end ? 0 : estimatePressure(sample);
         const w = Math.max(1, window.innerWidth || 1);
         const h = Math.max(1, window.innerHeight || 1);
         setSensor('ptrX', 'barPtrX', x, { min: 0, max: w, digits: 0 });
         setSensor('ptrY', 'barPtrY', y, { min: 0, max: h, digits: 0 });
-        setSensor('ptrP', 'barPtrP', p == null ? 0 : p, { min: 0, max: 1, digits: 1 });
-        showTouchMark(e.clientX, e.clientY);
-        state.data.pointer = round1({
-          type: e.pointerType,
+        setSensor('ptrP', 'barPtrP', p, { min: 0, max: 1, digits: 2 });
+        showTouchMark(sample.x, sample.y);
+        const pOut = Math.round(p * 1000) / 1000;
+        state.data.pointer = {
+          type: sample.type || 'touch',
           x,
           y,
-          pressure: p,
+          pressure: pOut,
+          force: num(sample.force),
+          radiusX: num(sample.radiusX) ?? num(sample.width),
+          radiusY: num(sample.radiusY) ?? num(sample.height),
           w,
           h
-        });
+        };
+        ptrLast = sample.end ? null : sample;
         packet();
         uplink();
+      }
+
+      function pumpPointer() {
+        ptrRaf = 0;
+        if (!ptrLast || ptrLast.end) return;
+        paintPointerSample(ptrLast);
+        ptrRaf = requestAnimationFrame(pumpPointer);
+      }
+
+      function armPointerPump() {
+        if (!ptrRaf) ptrRaf = requestAnimationFrame(pumpPointer);
+      }
+
+      function pointer(e, end) {
+        const ending = !!end || e.type === 'pointerup' || e.type === 'pointercancel';
+        paintPointerSample({
+          type: e.pointerType,
+          x: e.clientX,
+          y: e.clientY,
+          pressure: e.pressure,
+          width: e.width,
+          height: e.height,
+          force: null,
+          radiusX: e.width,
+          radiusY: e.height,
+          end: ending
+        });
+        if (!ending) armPointerPump();
+      }
+
+      function syncTouchForce(e) {
+        const list = e.touches || [];
+        const live = Object.create(null);
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i];
+          live[t.identifier] = {
+            type: 'touch',
+            x: t.clientX,
+            y: t.clientY,
+            force: t.force,
+            radiusX: t.radiusX,
+            radiusY: t.radiusY,
+            pressure: null,
+            end: false
+          };
+          touchById[t.identifier] = live[t.identifier];
+        }
+        // 清掉已離開的
+        Object.keys(touchById).forEach((id) => {
+          if (!live[id]) delete touchById[id];
+        });
+        const first = live[Object.keys(live)[0]];
+        if (first) {
+          paintPointerSample(first);
+          armPointerPump();
+        } else if (e.type === 'touchend' || e.type === 'touchcancel') {
+          const t = (e.changedTouches && e.changedTouches[0]) || null;
+          paintPointerSample({
+            type: 'touch',
+            x: t ? t.clientX : (ptrLast && ptrLast.x) || 0,
+            y: t ? t.clientY : (ptrLast && ptrLast.y) || 0,
+            end: true
+          });
+        }
       }
 
       function paintTemp(celsius) {
@@ -3524,20 +3618,27 @@
         const pad = $('touchLayer') || document.body;
         pad.addEventListener('pointerdown', (e) => {
           try { pad.setPointerCapture(e.pointerId); } catch (_) {}
-          pointer(e);
+          pointer(e, false);
         });
         window.addEventListener('pointermove', (e) => {
           showTouchMark(e.clientX, e.clientY);
-          if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.buttons) pointer(e);
+          if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.buttons) pointer(e, false);
         }, { passive: true });
         window.addEventListener('pointerup', (e) => {
-          if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.button === 0) pointer(e);
+          if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.button === 0) pointer(e, true);
         });
-        window.addEventListener('pointercancel', () => {
+        window.addEventListener('pointercancel', (e) => {
+          pointer(e, true);
           clearTimeout(markHideTimer);
           const mark = $('touchMark');
           if (mark) mark.classList.remove('on');
         });
+        // Touch.force／radius 比 PointerEvent.pressure 靈敏（持續 touchmove）
+        const touchOpts = { passive: true, capture: true };
+        window.addEventListener('touchstart', syncTouchForce, touchOpts);
+        window.addEventListener('touchmove', syncTouchForce, touchOpts);
+        window.addEventListener('touchend', syncTouchForce, touchOpts);
+        window.addEventListener('touchcancel', syncTouchForce, touchOpts);
 
         window.addEventListener('online', () => { scan(); log('Network online'); });
         window.addEventListener('offline', () => { scan(); log('Network offline'); });
