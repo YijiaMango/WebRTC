@@ -1754,7 +1754,8 @@
 
           if ($('screenInfo')) {
             const ar = deviceAspectInfo();
-            $('screenInfo').textContent = `${ar.width}×${ar.height} · ${ar.label} · ${ar.orientation} @${ar.dpr}`;
+            // 尺寸只寫一次
+            $('screenInfo').textContent = `${ar.width}×${ar.height}` + (ar.dpr != null ? ` @${ar.dpr}` : '');
           }
           const hasVib = safeCheck(() => typeof n.vibrate === 'function', false);
           if ($('vibSupport')) $('vibSupport').textContent = hasVib ? 'OK' : 'NO';
@@ -3069,7 +3070,7 @@
         const ar = deviceAspectInfo();
         applyPreviewAspect(3, 4, 'screen');
         if ($('screenInfo')) {
-          $('screenInfo').textContent = `${ar.width}×${ar.height} · ${ar.label} · portrait@lock · @${ar.dpr}`;
+          $('screenInfo').textContent = `${ar.width}×${ar.height}` + (ar.dpr != null ? ` @${ar.dpr}` : '');
         }
         uplink(true);
       }
