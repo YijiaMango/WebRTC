@@ -275,10 +275,11 @@
     .textpane > .kv {
       flex: 0 0 auto;
     }
-    .textpane {
+    .panel.textpane {
       overflow-x: hidden;
       overflow-y: auto;
       overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
     }
     .textpane > .mono-box {
       flex: 0 0 auto;
@@ -286,10 +287,15 @@
       max-height: none;
       overflow: visible;
     }
-    /* 布林狀態：小框一排 8；連續值：右欄 gauge+slider */
+    .textpane > .kv {
+      flex: 0 0 auto;
+      overflow: visible;
+      max-height: none;
+    }
+    /* 布林：一排 7；連續值：右欄 gauge+slider */
     .tiles {
       display: grid;
-      grid-template-columns: repeat(8, 1fr);
+      grid-template-columns: repeat(7, 1fr);
       gap: 3px;
       align-content: start;
     }
@@ -520,7 +526,7 @@
     }
     @media (max-width: 420px) {
       .main { grid-template-columns: 1fr 1.1fr; }
-      .tiles { grid-template-columns: repeat(4, 1fr); }
+      .tiles { grid-template-columns: repeat(7, 1fr); }
       .touch-readout:not(.link-readout) { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -602,7 +608,6 @@
 
       <section class="panel textpane hit">
         <h2>STATUS / DEV</h2>
-        <div class="tiles bool-tiles hit" id="overview"></div>
         <div class="kv">
           <span class="k">型號</span><span class="v" id="phoneModel">—</span>
           <span class="k">系統</span><span class="v" id="osLine">—</span>
@@ -614,6 +619,7 @@
           <span class="k">分享</span><span class="v" id="screenInfo2">—</span>
         </div>
         <pre id="deviceInfo" class="mono-box hit"></pre>
+        <div class="tiles bool-tiles hit" id="overview"></div>
         <div id="apiList" class="hidden"></div>
         <div id="powerInfo" class="hidden"></div>
       </section>
