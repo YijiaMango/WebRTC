@@ -215,7 +215,15 @@
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
     }
     .kv .k { color: var(--stage-500); }
-    .kv .v { text-align: right; color: var(--stage-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .kv .v {
+      text-align: right;
+      color: var(--stage-300);
+      overflow: visible;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.25;
+    }
     .empty {
       border: 1px dashed var(--stage-700);
       border-radius: 10px;
@@ -305,6 +313,11 @@
         return v == null || Number.isNaN(Number(v)) ? '—' : Number(v).toFixed(n);
       }
 
+      function breakParens(s) {
+        if (s == null || s === '') return '—';
+        return String(s).replace(/\s*\(/g, '\n(').replace(/^\n+/, '').trim();
+      }
+
       function removeDevice(id, reason) {
         id = String(id || '');
         if (!id || !hub.devices[id]) return;
@@ -389,7 +402,7 @@
             <strong>${d.id}</strong>
             <span class="badge${d.online ? '' : ' off'}">${d.online ? 'LIVE' : 'OFF'}</span>
           </div>
-          <div class="meta">${d.label || '—'}</div>
+          <div class="meta">${breakParens(d.label || '—')}</div>
           <div class="kv">
             <span class="k">cam/mic/imu</span><span class="v">${camLive} ${live.mic ? 'MIC' : '—'} ${live.motion ? 'IMU' : '—'}</span>
             <span class="k">aspect</span><span class="v">${arText}</span>
