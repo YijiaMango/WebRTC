@@ -823,6 +823,8 @@
         rtcForceRelay: false,
         frameTimer: null,
         frameCanvas: null,
+        tdPipe: null,       // LAN 直送 TD ws://…:9988（影像跳過公網 MQTT）
+        tdPipeUrl: '',
         torchOn: false,
         camStats: {
           rearFrames: 0,
@@ -984,7 +986,11 @@
         return `${TOPIC_ROOT}/frame/${id}/${face}`;
       }
 
-      // MQTT JPEG 雙鏡（感測已通的同一條路；不依賴 WebRTC/TURN）
+      // 影像：優先 LAN 直送 TD（低延遲穩）；否則公網 MQTT JPEG
+      function framePipeOk() {
+        return !!(state.tdPipe && state.tdPipe.readyState === WebSocket.OPEN);
+      }
+
       function frameStop() {
         if (state.frameTimer) {
           clearInterval(state.frameTimer);
@@ -992,18 +998,42 @@
         }
       }
 
+      function sendFrameBytes(face, u8) {
+        if (!u8 || !u8.byteLength) return;
+        if (framePipeOk()) {
+          try {
+            const faceBytes = new TextEncoder().encode(String(face || ''));
+            if (!faceBytes.length || faceBytes.length > 32) return;
+            const out = new Uint8Array(5 + faceBytes.length + u8.byteLength);
+            out[0] = 0x46; out[1] = 0x4A; out[2] = 0x50; out[3] = 0x47;
+            out[4] = faceBytes.length;
+            out.set(faceBytes, 5);
+            out.set(u8, 5 + faceBytes.length);
+            state.tdPipe.send(out);
+            return;
+          } catch (_) {}
+        }
+        if (!state.mqtt) return;
+        const id = state.deviceId || ensureDeviceId();
+        try {
+          state.mqtt.publish(topicFrame(id, face), u8, { qos: 0, retain: false });
+        } catch (_) {}
+      }
+
       function framePublishOne(face, video) {
-        if (!state.mqtt || !video || !video.videoWidth || video.readyState < 2) return;
+        if ((!state.mqtt && !framePipeOk()) || !video || !video.videoWidth || video.readyState < 2) return;
         if (!state._frameBusy) state._frameBusy = Object.create(null);
         if (state._frameBusy[face]) return;
-        const id = state.deviceId || ensureDeviceId();
         let c = state.frameCanvas;
         if (!c) {
           c = document.createElement('canvas');
           state.frameCanvas = c;
         }
-        // 更小圖＝更快 encode／MQTT
-        const maxW = face === 'screen' ? 280 : 160;
+        // LAN 直送可放大；MQTT 維持小圖
+        const lan = framePipeOk();
+        const maxW = lan
+          ? (face === 'screen' ? 640 : 480)
+          : (face === 'screen' ? 280 : 160);
         const scale = Math.min(1, maxW / video.videoWidth);
         const w = Math.max(2, Math.round(video.videoWidth * scale));
         const h = Math.max(2, Math.round(video.videoHeight * scale));
@@ -1017,13 +1047,12 @@
         } catch (_) {
           return;
         }
-        const q = face === 'screen' ? 0.35 : 0.28;
+        const q = lan
+          ? (face === 'screen' ? 0.55 : 0.5)
+          : (face === 'screen' ? 0.35 : 0.28);
         const send = (u8) => {
           state._frameBusy[face] = false;
-          if (!u8 || !u8.byteLength || !state.mqtt) return;
-          try {
-            state.mqtt.publish(topicFrame(id, face), u8, { qos: 0, retain: false });
-          } catch (_) {}
+          sendFrameBytes(face, u8);
         };
         state._frameBusy[face] = true;
         if (typeof c.toBlob === 'function') {
@@ -1059,7 +1088,7 @@
       }
 
       function frameTick() {
-        if (!state.mqtt) return;
+        if (!state.mqtt && !framePipeOk()) return;
         const slots = [];
         const rear = $('cameraVideoRear');
         const front = $('cameraVideoFront');
@@ -1082,7 +1111,6 @@
           slots.push(['screen', sv]);
         }
         if (!slots.length) return;
-        // 輪流發，避免同 tick 雙鏡塞車
         if (state._frameSeq == null) state._frameSeq = 0;
         const pair = slots[state._frameSeq % slots.length];
         state._frameSeq += 1;
@@ -1091,9 +1119,45 @@
 
       function frameStart() {
         if (state.frameTimer) return;
-        // ~25 次／秒抽樣；多鏡輪流 ≈ 每鏡 10–12fps
-        state.frameTimer = setInterval(frameTick, 40);
+        // LAN ~30Hz；MQTT ~25Hz
+        state.frameTimer = setInterval(frameTick, framePipeOk() ? 33 : 40);
         frameTick();
+      }
+
+      function lanPipeConnect(url) {
+        const u = String(url || '').trim();
+        if (!u) return;
+        state.tdPipeUrl = u;
+        try { localStorage.setItem('yijia.sensor.tdPipe', u); } catch (_) {}
+        try { if (state.tdPipe) state.tdPipe.close(); } catch (_) {}
+        let ws;
+        try {
+          ws = new WebSocket(u);
+        } catch (e) {
+          log('LAN pipe: ' + ((e && e.message) || e));
+          toast('LAN 影像連線失敗', 'err');
+          return;
+        }
+        state.tdPipe = ws;
+        ws.binaryType = 'arraybuffer';
+        ws.addEventListener('open', () => {
+          log('LAN pipe ON ' + u);
+          toast('影像 LAN 直送 TD', 'ok');
+          frameStart();
+        });
+        ws.addEventListener('close', () => {
+          if (state.tdPipe === ws) state.tdPipe = null;
+          log('LAN pipe OFF');
+          // 自動重連
+          if (state.tdPipeUrl) {
+            setTimeout(() => {
+              if (state.tdPipeUrl && !framePipeOk()) lanPipeConnect(state.tdPipeUrl);
+            }, 1500);
+          }
+        });
+        ws.addEventListener('error', () => {
+          log('LAN pipe ERR');
+        });
       }
 
       // STUN + 免費 TURN（NAT／跨網必要；卡在 CONNECTING 多半缺 TURN）
@@ -4099,11 +4163,24 @@
         // 點／觸任意處即啟動（無按鈕、無提示）
         document.addEventListener('pointerdown', tryStartFromAnywhere, true);
         // ?edge=720 或 ?long=720 → 自動模式長邊 ideal
+        // ?td=ws://192.168.x.x:9988 或 ?pipe=lan → 影像 LAN 直送 TD（跳過公網 MQTT）
         try {
           const q = new URLSearchParams(location.search);
           const edgeQ = q.get('edge') || q.get('long') || q.get('longEdge');
           if (edgeQ != null && String(edgeQ).trim() !== '') applyLongEdge(edgeQ);
           else applyLongEdge(state.longEdge || 512);
+          let tdQ = (q.get('td') || q.get('pipe') || '').trim();
+          if (!tdQ) {
+            try { tdQ = localStorage.getItem('yijia.sensor.tdPipe') || ''; } catch (_) {}
+          }
+          if (tdQ === 'lan' || tdQ === '1' || tdQ === 'local') {
+            tdQ = 'ws://127.0.0.1:9988';
+          }
+          if (tdQ && /^wss?:\/\//i.test(tdQ)) {
+            lanPipeConnect(tdQ);
+          } else if (isDeskUA() && (location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
+            lanPipeConnect('ws://127.0.0.1:9988');
+          }
         } catch (_) {
           applyLongEdge(512);
         }
