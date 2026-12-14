@@ -63,6 +63,7 @@ _http_thread = None
 _ground_html = None
 _mqtt_js = None
 _script_path = None
+_last_status_row = None
 
 
 def _set(status=None, stage=None, error=None):
@@ -618,15 +619,13 @@ def onPulse(par):
 
 
 def onCook(scriptOp):
-	global _script_path
+	global _script_path, _last_status_row
 	_script_path = scriptOp.path
 	_start_servers()
-	_flush_tables(scriptOp)
+	_flush_tables(scriptOp)  # 無新包則立刻 return，不重寫大表
 	with _lock:
 		st, stage, err, n, c = _status, _stage, _error, len(_latest), _clients
-	scriptOp.clear()
-	scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'webrender', 'tables', 'error'])
-	scriptOp.appendRow([
+	row = (
 		st,
 		stage,
 		c,
@@ -634,14 +633,20 @@ def onCook(scriptOp):
 		'http://127.0.0.1:%d/ground.html?auto=1' % HTTP_PORT,
 		'%s + %s + %s' % (TABLE_IN, TABLE_FLAT, TABLE_NUM),
 		err
-	])
-	# 主執行緒自己排下一幀 cook（勿從 WS 執行緒碰 op／run → THREAD CONFLICT）
-	# servers 在跑就持續 flush，表才會跟著感測跳
+	)
+	# 狀態列有變才重寫，避免每幀 clear DAT
+	if row != _last_status_row:
+		_last_status_row = row
+		scriptOp.clear()
+		scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'webrender', 'tables', 'error'])
+		scriptOp.appendRow(list(row))
+	# 有 client：約 30Hz 輪詢（delayFrames=2）；閒置放慢，別把專案 FPS 砍半
 	if st == 'run':
+		delay = 2 if c > 0 else 20
 		try:
 			run(
 				"op(%r).cook(force=True)" % scriptOp.path,
-				delayFrames=1,
+				delayFrames=delay,
 				fromOP=scriptOp
 			)
 		except Exception:
