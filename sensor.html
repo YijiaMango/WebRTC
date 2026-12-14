@@ -3698,7 +3698,15 @@
           if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
             throw new Error('此瀏覽器不支援螢幕分享 API');
           }
-          state.screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+          // 手機／電腦都走同一套；先試 video+audio，不行再純 video
+          let stream = null;
+          try {
+            stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+          } catch (e1) {
+            if (e1 && e1.name === 'NotAllowedError') throw e1;
+            stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+          }
+          state.screen = stream;
           const t = state.screen.getVideoTracks()[0];
           const settings = t && t.getSettings ? t.getSettings() : {};
           if ($('screenInfo2')) $('screenInfo2').textContent = 'ON';
@@ -3706,6 +3714,7 @@
           if (t) t.onended = () => screenStop(true);
           scan();
           packet(true);
+          frameStart();
           log('Screen sharing started');
           toast('已開始螢幕分享', 'ok');
         } catch (e) {
@@ -3998,9 +4007,9 @@
             }
           }
 
-          // 桌面：Webcam 完成後才問螢幕分享
+          // 手機／電腦：相機後問螢幕分享（不支援或取消就略過）
           try {
-            if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && isDeskUA()) {
+            if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
               await screenStart();
             }
           } catch (_) {}
