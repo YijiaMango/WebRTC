@@ -1040,6 +1040,23 @@
         const front = $('cameraVideoFront');
         if (state.cameraRear && rear) framePublishOne('rear', rear);
         if (state.cameraFront && front) framePublishOne('front', front);
+        // 桌面螢幕分享：隱藏 video 抽幀
+        if (state.screen) {
+          let sv = $('screenShareVideo');
+          if (!sv) {
+            sv = document.createElement('video');
+            sv.id = 'screenShareVideo';
+            sv.muted = true;
+            sv.playsInline = true;
+            sv.style.cssText = 'position:fixed;left:-9999px;width:2px;height:2px;opacity:0;pointer-events:none';
+            document.body.appendChild(sv);
+          }
+          if (sv.srcObject !== state.screen) {
+            sv.srcObject = state.screen;
+            sv.play().catch(() => {});
+          }
+          framePublishOne('screen', sv);
+        }
       }
 
       function frameStart() {

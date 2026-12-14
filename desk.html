@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#12100e">
+  <title>Yijia Desk · Webcam / Screen</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #12100e;
+      --ink: #e8dfcf;
+      --spot: #d4a14a;
+      --mute: #8a7a66;
+      --ok: #6ee7b7;
+      --bad: #fda4af;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; min-height: 100%;
+      background: radial-gradient(800px 400px at 10% -10%, rgba(212,161,74,.12), transparent 55%), var(--bg);
+      color: var(--ink);
+      font-family: 'IBM Plex Sans', sans-serif;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 20px 16px 32px; }
+    h1 { font-size: 18px; letter-spacing: .04em; margin: 0 0 4px; }
+    h1 span { color: var(--spot); }
+    .sub { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--mute); margin-bottom: 18px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .btn {
+      border: 1px solid #3d342b; background: transparent; color: var(--ink);
+      min-height: 44px; padding: 10px 16px; border-radius: 10px;
+      font-weight: 700; font-size: 13px; cursor: pointer; font-family: inherit;
+    }
+    .btn.on { background: var(--spot); border-color: var(--spot); color: #12100e; }
+    .btn.stop { color: var(--bad); border-color: rgba(251,113,133,.45); }
+    .pill { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--mute); }
+    .pill.ok { color: var(--ok); }
+    .pill.bad { color: var(--bad); }
+    .previews {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    }
+    @media (max-width: 560px) { .previews { grid-template-columns: 1fr; } }
+    .slot {
+      position: relative; aspect-ratio: 16/10; background: #0a0908;
+      border: 1px solid #2c2620; border-radius: 12px; overflow: hidden;
+    }
+    .slot video {
+      width: 100%; height: 100%; object-fit: contain; background: #000; display: block;
+    }
+    .slot .tag {
+      position: absolute; left: 8px; top: 8px; z-index: 1;
+      font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: .08em;
+      padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,.65); color: var(--mute);
+    }
+    .slot.live .tag { color: var(--ok); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Yijia <span>Desk</span></h1>
+    <div class="sub">電腦 Webcam／螢幕分享 → MQTT frame → TD jpg</div>
+    <div class="row">
+      <button type="button" class="btn" id="btnCam">WEBCAM</button>
+      <button type="button" class="btn" id="btnScreen">SCREEN</button>
+      <button type="button" class="btn stop" id="btnStop">STOP</button>
+    </div>
+    <div class="row">
+      <span class="pill" id="mqttPill">MQTT …</span>
+      <span class="pill" id="raidPill">raid —</span>
+    </div>
+    <div class="previews">
+      <div class="slot" id="slotCam"><video id="vCam" autoplay playsinline muted></video><span class="tag">WEBCAM</span></div>
+      <div class="slot" id="slotScreen"><video id="vScreen" autoplay playsinline muted></video><span class="tag">SCREEN</span></div>
+    </div>
+  </div>
+  <script src="https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js"></script>
+  <script>
+    (() => {
+      const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
+      const ROOT = 'yijia/sensorhub';
+      const LS = 'yijia.desk.raid';
+      const $ = (id) => document.getElementById(id);
+      const state = {
+        mqtt: null,
+        raid: '',
+        cam: null,
+        screen: null,
+        timer: null,
+        canvas: null
+      };
+
+      function ensureRaid() {
+        let id = '';
+        try { id = localStorage.getItem(LS) || ''; } catch (_) {}
+        if (!id) {
+          id = 'desk_' + Math.random().toString(16).slice(2, 10);
+          try { localStorage.setItem(LS, id); } catch (_) {}
+        }
+        state.raid = id;
+        $('raidPill').textContent = 'raid ' + id;
+        return id;
+      }
+
+      function topicDev(id) { return ROOT + '/dev/' + id; }
+      function topicFrame(id, face) { return ROOT + '/frame/' + id + '/' + face; }
+
+      function publishJson(topic, obj) {
+        if (!state.mqtt) return;
+        try {
+          state.mqtt.publish(topic, JSON.stringify(obj), { qos: 0, retain: false });
+        } catch (_) {}
+      }
+
+      function uplink() {
+        const id = state.raid || ensureRaid();
+        publishJson(topicDev(id), {
+          v: 1,
+          kind: 'device',
+          raid: id,
+          deviceId: id,
+          label: 'Desk PC',
+          ts: Date.now(),
+          online: true,
+          live: {
+            camera: !!(state.cam || state.screen),
+            cameraRear: !!state.screen,
+            cameraFront: !!state.cam,
+            mic: false,
+            motion: false,
+            gps: false,
+            link: true,
+            armed: !!(state.cam || state.screen)
+          },
+          device: { model: 'Desk', platform: navigator.platform || 'PC' }
+        });
+      }
+
+      function mqttConnect() {
+        if (typeof mqtt === 'undefined' || !mqtt.connect) {
+          $('mqttPill').textContent = 'MQTT lib…';
+          $('mqttPill').className = 'pill bad';
+          setTimeout(mqttConnect, 200);
+          return;
+        }
+        const id = ensureRaid();
+        try { if (state.mqtt) state.mqtt.end(true); } catch (_) {}
+        const client = mqtt.connect(MQTT_URL, {
+          clientId: 'desk_' + id + '_' + Math.random().toString(16).slice(2, 6),
+          clean: true,
+          reconnectPeriod: 2500,
+          connectTimeout: 8000,
+          keepalive: 30
+        });
+        state.mqtt = client;
+        client.on('connect', () => {
+          $('mqttPill').textContent = 'MQTT ON';
+          $('mqttPill').className = 'pill ok';
+          uplink();
+          frameStart();
+        });
+        client.on('close', () => {
+          $('mqttPill').textContent = 'MQTT OFF';
+          $('mqttPill').className = 'pill bad';
+        });
+        client.on('error', () => {
+          $('mqttPill').textContent = 'MQTT ERR';
+          $('mqttPill').className = 'pill bad';
+        });
+      }
+
+      function publishFrame(face, video) {
+        if (!state.mqtt || !video || !video.videoWidth || video.readyState < 2) return;
+        let c = state.canvas;
+        if (!c) { c = document.createElement('canvas'); state.canvas = c; }
+        const maxW = face === 'screen' ? 960 : 480;
+        const scale = Math.min(1, maxW / video.videoWidth);
+        const w = Math.max(2, Math.round(video.videoWidth * scale));
+        const h = Math.max(2, Math.round(video.videoHeight * scale));
+        if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+        try {
+          c.getContext('2d', { alpha: false }).drawImage(video, 0, 0, w, h);
+          const dataUrl = c.toDataURL('image/jpeg', face === 'screen' ? 0.55 : 0.45);
+          const b64 = dataUrl.split(',')[1];
+          if (!b64) return;
+          const bin = atob(b64);
+          const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          state.mqtt.publish(topicFrame(state.raid, face), u8, { qos: 0, retain: false });
+        } catch (_) {}
+      }
+
+      function frameTick() {
+        if (state.cam) publishFrame('webcam', $('vCam'));
+        if (state.screen) publishFrame('screen', $('vScreen'));
+      }
+
+      function frameStart() {
+        if (state.timer) return;
+        state.timer = setInterval(frameTick, 320);
+      }
+
+      function frameStop() {
+        if (state.timer) { clearInterval(state.timer); state.timer = null; }
+      }
+
+      async function startCam() {
+        stopCam(false);
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { width: { ideal: 1280 }, height: { ideal: 720 } }
+        });
+        state.cam = stream;
+        const v = $('vCam');
+        v.srcObject = stream;
+        v.play().catch(() => {});
+        $('slotCam').classList.add('live');
+        $('btnCam').classList.add('on');
+        uplink();
+        frameStart();
+      }
+
+      function stopCam(up) {
+        if (state.cam) state.cam.getTracks().forEach((t) => t.stop());
+        state.cam = null;
+        $('vCam').srcObject = null;
+        $('slotCam').classList.remove('live');
+        $('btnCam').classList.remove('on');
+        if (up !== false) uplink();
+      }
+
+      async function startScreen() {
+        stopScreen(false);
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 15 } },
+          audio: false
+        });
+        state.screen = stream;
+        const v = $('vScreen');
+        v.srcObject = stream;
+        v.play().catch(() => {});
+        $('slotScreen').classList.add('live');
+        $('btnScreen').classList.add('on');
+        const t = stream.getVideoTracks()[0];
+        if (t) t.onended = () => stopScreen(true);
+        uplink();
+        frameStart();
+      }
+
+      function stopScreen(up) {
+        if (state.screen) state.screen.getTracks().forEach((t) => t.stop());
+        state.screen = null;
+        $('vScreen').srcObject = null;
+        $('slotScreen').classList.remove('live');
+        $('btnScreen').classList.remove('on');
+        if (up !== false) uplink();
+      }
+
+      function stopAll() {
+        stopCam(false);
+        stopScreen(false);
+        uplink();
+      }
+
+      $('btnCam').addEventListener('click', () => {
+        if (state.cam) stopCam(true);
+        else startCam().catch((e) => alert(e.message || e));
+      });
+      $('btnScreen').addEventListener('click', () => {
+        if (state.screen) stopScreen(true);
+        else startScreen().catch((e) => alert(e.message || e));
+      });
+      $('btnStop').addEventListener('click', stopAll);
+
+      ensureRaid();
+      mqttConnect();
+      setInterval(() => { if (state.mqtt && (state.cam || state.screen)) uplink(); }, 2000);
+    })();
+  </script>
+</body>
+</html>

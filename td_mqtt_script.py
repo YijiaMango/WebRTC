@@ -262,6 +262,8 @@ def _flush_tables(scriptOp):
 			fp = dict(_frame_paths)
 		scriptOp.store('frameRear', fp.get('rear', ''))
 		scriptOp.store('frameFront', fp.get('front', ''))
+		scriptOp.store('frameWebcam', fp.get('webcam', ''))
+		scriptOp.store('frameScreen', fp.get('screen', ''))
 	except Exception:
 		pass
 
@@ -292,9 +294,9 @@ def _frame_dir():
 
 
 def _write_frame(obj):
-	"""ground 轉來的 JPEG → project/sensor_rear.jpg｜sensor_front.jpg（給 Movie File In）"""
+	"""ground 轉來的 JPEG → project/sensor_{face}.jpg（Movie File In）"""
 	face = str(obj.get('face') or '')
-	if face not in ('rear', 'front'):
+	if face not in ('rear', 'front', 'webcam', 'screen'):
 		return
 	b64 = obj.get('jpeg') or obj.get('b64')
 	if not b64 or not isinstance(b64, str):

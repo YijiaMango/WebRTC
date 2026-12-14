@@ -903,7 +903,7 @@
         client.on('message', (topic, buf, packet) => {
           // broker retained 舊設備：一律不畫、不轉 TD（只吃即時包）
           if (packet && packet.retain) return;
-          const fm = String(topic || '').match(/\/frame\/([^/]+)\/(rear|front)$/);
+          const fm = String(topic || '').match(/\/frame\/([^/]+)\/(rear|front|webcam|screen)$/);
           if (fm) {
             forwardFrame(fm[1], fm[2], buf);
             return;
