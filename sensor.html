@@ -1044,11 +1044,6 @@
         const front = $('cameraVideoFront');
         if (state.cameraRear && rear) framePublishOne('rear', rear);
         if (state.cameraFront && front) framePublishOne('front', front);
-        // 電腦：同一顆相機也出 webcam 幀（與 rear/front 同源，TD 用 sensor_webcam.jpg）
-        if (isDeskUA()) {
-          const camEl = (state.cameraFront && front) || (state.cameraRear && rear) || null;
-          if (camEl) framePublishOne('webcam', camEl);
-        }
         // 螢幕分享 → sensor_screen.jpg
         if (state.screen) {
           let sv = $('screenShareVideo');
@@ -2805,12 +2800,16 @@
 
       function facingMatchScore(label, facing) {
         const s = String(label || '').toLowerCase();
+        // eFace／USB 外接名常帶 face，不要當「前置」罰分
+        const isUsbNamed = /eface|usb|uvc|0458:|logitech|webcam/.test(s);
         if (facing === 'user') {
-          if (/front|user|前置|自拍|face/.test(s)) return 30;
+          if (!isUsbNamed && /front|user|前置|自拍|\bface\b|facetime/.test(s)) return 30;
           if (/back|rear|environment|後置|后置/.test(s)) return -40;
+          if (isUsbNamed) return -20;
         } else {
           if (/back|rear|environment|後置|后置|world/.test(s)) return 30;
-          if (/front|user|前置|自拍|face/.test(s)) return -40;
+          if (!isUsbNamed && /front|user|前置|自拍|\bface\b|facetime/.test(s)) return -40;
+          if (isUsbNamed) return 40;
         }
         return 0;
       }
@@ -3787,11 +3786,11 @@
       function scoreDeskCam(label) {
         const s = String(label || '').toLowerCase();
         let score = 0;
-        // USB／外接優先
-        if (/usb|uvc|external|logitech|c9|c92|c270|c920|c930|brio|razer|elgato|capture|webcam|camera/.test(s)) score += 100;
-        if (/usb\s*cam|usbcam|usb\s*video/.test(s)) score += 80;
+        // USB／外接優先（含 eFace 1300 這類名稱）
+        if (/eface|0458:|usb|uvc|external|logitech|c270|c920|c930|brio|razer|elgato|capture|webcam/.test(s)) score += 120;
+        if (/usb\s*cam|usbcam|usb\s*video|\(\s*\w{4}:\w{4}\s*\)/.test(s)) score += 80;
         // 筆電內建／虛擬通常不是要的
-        if (/integrated|built[\s-]?in|facetime|ishield|ir\s*camera|infrared|tof|depth|obs|virtual|manycam|snap|droidcam|ndi/.test(s)) score -= 60;
+        if (/integrated|built[\s-]?in|facetime|ishield|ir\s*camera|infrared|tof|depth|obs|virtual|manycam|snap|droidcam|ndi/.test(s)) score -= 80;
         if (!s || s === 'camera' || s === 'video') score -= 10;
         return score;
       }
