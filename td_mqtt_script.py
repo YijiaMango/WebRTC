@@ -1,13 +1,10 @@
 """
-貼進 Script DAT 的 callbacks（例如 paho_mqtt_callbacks）
+貼進 Script DAT 的 callbacks（paho_mqtt_callbacks）
 
-本機握手（Web → TD）:
-1. 這個 Script 開 WebSocket Server：ws://127.0.0.1:9988
-2. Web Render 開：https://yijiamango.github.io/WebRTC/ground.html?auto=1
-3. ground 連上 9988，把手機資料轉進 TD
-4. Table「sensor_in」= 各設備最新 JSON
-
-參數 Pulse「Restart Server」可重開。
+步驟:
+1. 貼上後讓 Script cook → status 應為 run，stage 為 listen:9988
+2. Web Render 開 https://yijiamango.github.io/WebRTC/ground.html?auto=1
+3. ground 顯示 TD ON，clients>=1，sensor_in 有資料
 """
 
 import json
@@ -20,8 +17,6 @@ import base64
 PORT = 9988
 TABLE_NAME = 'sensor_in'
 
-_thread = None
-_server = None
 _lock = threading.Lock()
 _latest = {}
 _dirty = False
@@ -29,6 +24,8 @@ _status = 'init'
 _stage = ''
 _error = ''
 _clients = 0
+_server = None
+_accept_thread = None
 
 
 def _set(status=None, stage=None, error=None):
@@ -180,40 +177,42 @@ def _client_loop(conn, addr):
 			_clients = max(0, _clients - 1)
 
 
-def _server_loop():
-	global _server
+def _accept_loop(srv):
+	while True:
+		try:
+			conn, addr = srv.accept()
+		except socket.timeout:
+			continue
+		except OSError:
+			break
+		threading.Thread(target=_client_loop, args=(conn, addr), daemon=True).start()
+
+
+def _start_server():
+	"""主執行緒綁 port（避免 TD 背景 bind 卡死）"""
+	global _server, _accept_thread
+	if _server is not None:
+		return
+	_set('connecting', 'bind', '')
 	try:
-		_set('connecting', 'bind', '')
 		srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 		srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 		srv.bind(('127.0.0.1', PORT))
 		srv.listen(8)
-		srv.settimeout(1.0)
+		srv.settimeout(0.5)
 		_server = srv
+		_accept_thread = threading.Thread(target=_accept_loop, args=(srv,), daemon=True)
+		_accept_thread.start()
 		_set('run', 'listen:%d' % PORT, '')
 		print('[td-ws] listening ws://127.0.0.1:%d' % PORT)
-		while True:
-			try:
-				conn, addr = srv.accept()
-			except socket.timeout:
-				continue
-			except OSError:
-				break
-			threading.Thread(target=_client_loop, args=(conn, addr), daemon=True).start()
 	except Exception as e:
-		_set('stop', _stage, str(e))
-		print('[td-ws] server error', e)
-	finally:
-		try:
-			if _server:
-				_server.close()
-		except Exception:
-			pass
 		_server = None
+		_set('stop', 'bind', str(e))
+		print('[td-ws] bind fail', e)
 
 
 def _stop_server():
-	global _thread, _server
+	global _server, _accept_thread
 	s = _server
 	_server = None
 	if s:
@@ -221,16 +220,8 @@ def _stop_server():
 			s.close()
 		except Exception:
 			pass
-	_thread = None
-
-
-def _ensure_thread(scriptOp):
-	global _thread
-	if _thread and _thread.is_alive():
-		return
-	_set('connecting', 'start', '')
-	_thread = threading.Thread(target=_server_loop, daemon=True)
-	_thread.start()
+	_accept_thread = None
+	_set('stop', 'stopped', '')
 
 
 def onSetupParameters(scriptOp):
@@ -244,12 +235,12 @@ def onPulse(par):
 	if par.name != 'Restart':
 		return
 	_stop_server()
-	_ensure_thread(par.owner)
+	_start_server()
 	return
 
 
 def onCook(scriptOp):
-	_ensure_thread(scriptOp)
+	_start_server()
 	_flush_table(scriptOp)
 	with _lock:
 		st, stage, err, n, c = _status, _stage, _error, len(_latest), _clients
