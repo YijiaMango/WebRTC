@@ -189,7 +189,8 @@
       max-width: 72%;
     }
     .cam {
-      grid-column: 1 / 3;
+      /* 欄1：後上／前下 */
+      grid-column: 1;
       grid-row: 1;
       position: relative;
       align-self: start;
@@ -198,17 +199,23 @@
       min-height: 0;
       justify-content: flex-start;
       gap: 4px;
-      overflow: hidden; /* 框不溢出面板 */
+      overflow: hidden;
     }
     .params {
-      grid-column: 3;
-      grid-row: 1 / 3;
+      /* OSC：欄 2–3，與 CAM 同列 */
+      grid-column: 2 / 4;
+      grid-row: 1;
+      align-self: stretch;
+      min-height: 0;
+      overflow: hidden;
     }
     .textpane {
-      grid-column: 1 / 3;
+      /* DEV：1–3 */
+      grid-column: 1 / 4;
       grid-row: 2;
     }
     .flags {
+      /* 布林：1–3 */
       grid-column: 1 / 4;
       grid-row: 3;
       flex-direction: row;
@@ -227,8 +234,9 @@
       min-height: 0;
       height: auto;
       display: grid;
-      /* 前後兩框始終左右顯示 */
-      grid-template-columns: 1fr 1fr;
+      /* 後上、前下 */
+      grid-template-columns: 1fr;
+      grid-template-rows: auto auto;
       gap: 4px;
       align-items: start;
       justify-items: stretch;
@@ -590,7 +598,7 @@
       .brand { font-size: 11px; }
     }
     @media (max-width: 420px) {
-      .main { grid-template-columns: 1fr 1fr 1.05fr; }
+      .main { grid-template-columns: 1fr 1fr 1fr; }
       .tiles { grid-template-columns: repeat(7, 1fr); }
       .touch-readout:not(.link-readout) { display: none; }
     }
