@@ -817,6 +817,8 @@
         rtcPulse: null,
         rtcWatch: null,
         rtcForceRelay: false,
+        frameTimer: null,
+        frameCanvas: null,
         torchOn: false,
         camStats: {
           rearFrames: 0,
@@ -972,6 +974,65 @@
 
       function topicRtc(id) {
         return `${TOPIC_ROOT}/rtc/${id}`;
+      }
+
+      function topicFrame(id, face) {
+        return `${TOPIC_ROOT}/frame/${id}/${face}`;
+      }
+
+      // MQTT JPEG 雙鏡（感測已通的同一條路；不依賴 WebRTC/TURN）
+      function frameStop() {
+        if (state.frameTimer) {
+          clearInterval(state.frameTimer);
+          state.frameTimer = null;
+        }
+      }
+
+      function framePublishOne(face, video) {
+        if (!state.mqtt || !video || !video.videoWidth || video.readyState < 2) return;
+        const id = state.deviceId || ensureDeviceId();
+        let c = state.frameCanvas;
+        if (!c) {
+          c = document.createElement('canvas');
+          state.frameCanvas = c;
+        }
+        const maxW = 320;
+        const scale = Math.min(1, maxW / video.videoWidth);
+        const w = Math.max(2, Math.round(video.videoWidth * scale));
+        const h = Math.max(2, Math.round(video.videoHeight * scale));
+        if (c.width !== w || c.height !== h) {
+          c.width = w;
+          c.height = h;
+        }
+        try {
+          const ctx = c.getContext('2d', { alpha: false });
+          ctx.drawImage(video, 0, 0, w, h);
+        } catch (_) {
+          return;
+        }
+        if (typeof c.toBlob !== 'function') return;
+        c.toBlob((blob) => {
+          if (!blob || !state.mqtt) return;
+          blob.arrayBuffer().then((ab) => {
+            try {
+              state.mqtt.publish(topicFrame(id, face), new Uint8Array(ab), { qos: 0, retain: false });
+            } catch (_) {}
+          }).catch(() => {});
+        }, 'image/jpeg', 0.52);
+      }
+
+      function frameTick() {
+        if (!state.mqtt || !rtcHasVideo()) return;
+        const rear = $('cameraVideoRear');
+        const front = $('cameraVideoFront');
+        if (state.cameraRear && rear) framePublishOne('rear', rear);
+        if (state.cameraFront && front) framePublishOne('front', front);
+      }
+
+      function frameStart() {
+        if (state.frameTimer) return;
+        state.frameTimer = setInterval(frameTick, 450);
+        frameTick();
       }
 
       // STUN + 免費 TURN（NAT／跨網必要；卡在 CONNECTING 多半缺 TURN）
@@ -1181,17 +1242,11 @@
       }
 
       function rtcPulseStart() {
-        if (state.rtcPulse) return;
-        state.rtcPulse = setInterval(() => {
-          if (!state.mqtt || !rtcHasVideo()) return;
-          if (rtcBusy()) return;
-          const pc = state.rtcPc;
-          if (pc && pc.connectionState === 'connecting') {
-            // 交給 rtcArmWatch 超時；這裡不洗版
-            return;
-          }
-          rtcMakeOffer('pulse');
-        }, 3200);
+        // 停用高頻 WebRTC pulse（會造成一直斷）；畫面靠 MQTT frame
+        if (state.rtcPulse) {
+          clearInterval(state.rtcPulse);
+          state.rtcPulse = null;
+        }
       }
 
       function rtcPulseStop() {
@@ -1499,6 +1554,7 @@
 
       function linkDisconnect(silent = false) {
         const id = state.deviceId || ensureDeviceId();
+        frameStop();
         rtcPulseStop();
         rtcClose(true);
         if (state.mqtt && state.linkOn) {
@@ -1559,8 +1615,9 @@
             data: { aspect: deviceAspectInfo(), screen: deviceAspectInfo() }
           }, false);
           uplink(true);
-          rtcPulseStart();
-          rtcKick('connect');
+          frameStart();
+          // WebRTC 改偶爾試；畫面主路徑＝MQTT JPEG
+          setTimeout(() => rtcKick('connect'), 1500);
           log('Link connected id=' + id);
           toast('已上報 RAID ' + id, 'ok');
         });
@@ -2686,7 +2743,10 @@
         else video.addEventListener('loadedmetadata', onReady, { once: true });
         video.addEventListener('resize', () => syncUnifiedCamAspect());
         bindCamFps(video, isFront ? 'front' : 'rear');
-        try { setTimeout(() => rtcKick('mount-' + (isFront ? 'front' : 'rear')), 300); } catch (_) {}
+        try {
+          frameStart();
+          setTimeout(() => frameTick(), 200);
+        } catch (_) {}
       }
 
       function mountCamera(stream) {
@@ -3630,6 +3690,7 @@
       // 全部停止
       function stopAll() {
         state.armed = false;
+        frameStop();
         rtcPulseStop();
         rtcClose(true);
         motionStop(false);
@@ -3814,9 +3875,8 @@
           // 感測啟動後自動以 RAID 上報給地端／TD；相機就緒後踢 WebRTC 影像
           try { linkConnect(); } catch (e) { fails.push('上報：' + ((e && e.message) || e)); }
           try {
-            rtcPulseStart();
-            setTimeout(() => rtcKick('armed'), 500);
-            setTimeout(() => rtcKick('armed2'), 2000);
+            frameStart();
+            setTimeout(() => frameStart(), 800);
           } catch (_) {}
           if (fails.length) {
             log(fails.join(' | '));

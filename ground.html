@@ -245,15 +245,19 @@
       aspect-ratio: 3 / 4;
       border: 1px solid rgba(61, 52, 43, 0.55);
     }
-    .vid video {
+    .vid video, .vid img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
       background: #0a0908;
     }
+    .vid video.hidden { display: none; }
+    .vid img, .vid video { position: absolute; inset: 0; }
+    .vid { position: relative; }
     .vid .tag {
       position: absolute;
+      z-index: 2;
       left: 6px;
       top: 6px;
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
@@ -278,7 +282,7 @@
   <div class="shell">
     <header class="top">
       <div class="brand"><span class="y">Yijia</span> <span class="p">Ground Hub</span></div>
-      <div class="ver">v.261214-rtc3</div>
+      <div class="ver">v.261214-frame</div>
       <span class="pill"><i class="dot" id="mqttDot"></i><span id="mqttState">MQTT OFF</span></span>
       <span class="pill"><i class="dot" id="tdDot"></i><span id="tdState">TD OFF</span></span>
     </header>
@@ -445,12 +449,40 @@
         if (!el) return;
         const v = el.querySelector(`video[data-cam="${face}"]`);
         if (!v) return;
+        v.classList.remove('hidden');
         v.srcObject = stream;
         v.muted = true;
         v.playsInline = true;
         v.play().catch(() => {});
         const wrap = v.closest('.vid');
         if (wrap) wrap.classList.add('on');
+      }
+
+      function applyMqttFrame(id, face, buf) {
+        id = String(id || '');
+        face = face === 'front' ? 'front' : 'rear';
+        const el = document.querySelector(`#devices [data-id="${CSS.escape(id)}"]`);
+        if (!el) return;
+        const img = el.querySelector(`img[data-cam="${face}"]`);
+        if (!img) return;
+        const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+        if (!u8.byteLength) return;
+        const blob = new Blob([u8], { type: 'image/jpeg' });
+        const url = URL.createObjectURL(blob);
+        const prev = img.dataset.blobUrl;
+        img.src = url;
+        img.dataset.blobUrl = url;
+        if (prev) {
+          try { URL.revokeObjectURL(prev); } catch (_) {}
+        }
+        const wrap = img.closest('.vid');
+        if (wrap) wrap.classList.add('on');
+        const d = hub.devices[id];
+        if (d) {
+          d.lastSeen = Date.now();
+          d.frameAt = Date.now();
+        }
+        rtcSetPill(id, 'FRAME ON', true);
       }
 
       async function rtcAcceptOffer(id, msg) {
@@ -535,17 +567,17 @@
       }
 
       function rtcWant(id) {
+        // 主路徑改 MQTT JPEG；WebRTC 僅偶爾試，避免 WANT 洗版一直斷
         id = String(id || '');
         if (!id || !hub.listening) return;
+        const d = hub.devices[id];
+        if (d && d.frameAt && (Date.now() - d.frameAt) < 3000) return; // 已有畫面
         const slot = hub.rtc[id];
-        if (slot && slot.pc) {
-          const st = slot.pc.connectionState;
-          if (st === 'connected') return;
-          // 卡 connecting > 10s：拆掉讓 phone 用 TURN relay 重來
-          if (st === 'connecting' && slot.t0 && (Date.now() - slot.t0) < 10000) return;
-          if (st === 'connecting') rtcClose(id, false);
-        }
-        rtcSetPill(id, 'RTC WANT…', false);
+        if (slot && slot.pc && slot.pc.connectionState === 'connected') return;
+        if (slot && slot.pc && slot.pc.connectionState === 'connecting') return;
+        const now = Date.now();
+        if (d && d.rtcWantAt && (now - d.rtcWantAt) < 20000) return;
+        if (d) d.rtcWantAt = now;
         rtcPublish(id, { type: 'want' });
       }
 
@@ -681,10 +713,18 @@
         el.innerHTML = `
           <div data-meta></div>
           <div class="vids">
-            <div class="vid" data-face="rear"><video data-cam="rear" autoplay playsinline muted></video><span class="tag">REAR</span></div>
-            <div class="vid" data-face="front"><video data-cam="front" autoplay playsinline muted></video><span class="tag">FRONT</span></div>
+            <div class="vid" data-face="rear">
+              <img data-cam="rear" alt="rear" />
+              <video data-cam="rear" autoplay playsinline muted class="hidden"></video>
+              <span class="tag">REAR</span>
+            </div>
+            <div class="vid" data-face="front">
+              <img data-cam="front" alt="front" />
+              <video data-cam="front" autoplay playsinline muted class="hidden"></video>
+              <span class="tag">FRONT</span>
+            </div>
           </div>
-          <div class="rtc-pill" data-rtc>RTC —</div>`;
+          <div class="rtc-pill" data-rtc>FRAME —</div>`;
         root.appendChild(el);
         return el;
       }
@@ -842,6 +882,12 @@
         client.on('message', (topic, buf, packet) => {
           // broker retained 舊設備：一律不畫、不轉 TD（只吃即時包）
           if (packet && packet.retain) return;
+          // MQTT JPEG 雙鏡（主畫面路徑；不走 JSON）
+          const fm = String(topic || '').match(/\/frame\/([^/]+)\/(rear|front)$/);
+          if (fm) {
+            applyMqttFrame(fm[1], fm[2], buf);
+            return;
+          }
           let msg = null;
           try { msg = JSON.parse(buf.toString()); } catch (_) { return; }
           if (!msg || typeof msg !== 'object') return;
