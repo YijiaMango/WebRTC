@@ -713,6 +713,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3v1"/><path d="M5.6 5.6l.7.7"/><path d="M18.4 5.6l-.7.7"/><path d="M3 12h1"/><path d="M20 12h1"/><path d="M8 12a4 4 0 0 1 8 0c0 2-1.2 3.2-2 4H10c-.8-.8-2-2-2-4z"/></svg>
             <span class="lbl">燈光</span>
           </button>
+          <button type="button" class="btn vib hit" id="screenBtn" title="螢幕分享">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+            <span class="lbl">螢幕</span>
+          </button>
         </div>
       </section>
 
@@ -3710,6 +3714,8 @@
           const t = state.screen.getVideoTracks()[0];
           const settings = t && t.getSettings ? t.getSettings() : {};
           if ($('screenInfo2')) $('screenInfo2').textContent = 'ON';
+          const btn = $('screenBtn');
+          if (btn) btn.classList.add('on');
           state.data.screenShare = settings;
           if (t) t.onended = () => screenStop(true);
           scan();
@@ -3727,11 +3733,18 @@
         if (state.screen) state.screen.getTracks().forEach((t) => t.stop());
         state.screen = null;
         if ($('screenInfo2')) $('screenInfo2').textContent = '—';
+        const btn = $('screenBtn');
+        if (btn) btn.classList.remove('on');
         scan();
         if (write) {
           log('Screen sharing stopped');
           toast('已停止螢幕分享');
         }
+      }
+
+      function toggleScreenShare() {
+        if (state.screen) screenStop(true);
+        else screenStart();
       }
 
       // 全部停止
@@ -4007,13 +4020,6 @@
             }
           }
 
-          // 手機／電腦：相機後問螢幕分享（不支援或取消就略過）
-          try {
-            if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
-              await screenStart();
-            }
-          } catch (_) {}
-
           if (asks.length && isDeskUA()) {
             try {
               const results = await Promise.all(asks);
@@ -4066,6 +4072,7 @@
         on('vibDouble', () => vibrate([70, 80, 70]));
         on('vibLong', () => vibrate(400));
         on('torchBtn', () => { toggleTorch(); });
+        on('screenBtn', () => { toggleScreenShare(); });
         // 點／觸任意處即啟動（無按鈕、無提示）
         document.addEventListener('pointerdown', tryStartFromAnywhere, true);
         // ?edge=720 或 ?long=720 → 自動模式長邊 ideal
