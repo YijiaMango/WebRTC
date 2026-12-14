@@ -1168,22 +1168,10 @@
         }
       }
 
-      // 預設 ~60Hz；?hz=30 / ?hz=120 可改
-      function uplinkIntervalMs() {
-        try {
-          const q = new URLSearchParams(location.search).get('hz');
-          if (q != null && String(q).trim() !== '') {
-            const hz = parseFloat(q);
-            if (Number.isFinite(hz) && hz > 0) return Math.max(8, Math.round(1000 / hz));
-          }
-        } catch (_) {}
-        return 16; // 60 FPS
-      }
-
       function uplink(force = false) {
         if (!state.linkOn || !state.mqtt) return;
         const now = performance.now();
-        if (!force && now - state.lastUplink < uplinkIntervalMs()) return;
+        if (!force && now - state.lastUplink < 80) return;
         state.lastUplink = now;
         mqttPublish(topicDev(state.deviceId), slimPayload(), false);
       }
