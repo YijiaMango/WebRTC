@@ -87,6 +87,7 @@
     }
     #hub .hit { pointer-events: auto; }
     .topbar {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 6px;
@@ -110,6 +111,19 @@
       font-size: 9px;
       letter-spacing: 0.14em;
       color: var(--stage-500);
+    }
+    .top-rate {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--spot);
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 1;
     }
     .btn {
       border: 1px solid var(--stage-700);
@@ -617,6 +631,7 @@
     <div class="topbar">
       <div class="brand"><span class="yijia">Yijia</span> <span class="product">SensorHub</span></div>
       <div class="ver">v.261214</div>
+      <div class="top-rate" id="topRate">—</div>
       <span class="hidden"><i class="dot" id="secureDot"></i><span id="secure">…</span></span>
       <span class="hidden"><i class="dot" id="jsDot"></i><span id="jsStatus">JS</span></span>
       <div class="touch-readout link-readout">
@@ -1136,16 +1151,17 @@
 
       function paintCamInfo() {
         const el = $('cameraInfo');
-        if (!el) return;
-        // 尺寸在資訊欄／預覽框；標題：kB/s 最左，再 fps／Hz
+        const rateEl = $('topRate');
         const s = state.camStats;
-        const parts = [];
-        if (s.uplinkKbps > 0) parts.push(s.uplinkKbps + 'kB/s');
+        if (rateEl) {
+          rateEl.textContent = s.uplinkKbps > 0 ? (s.uplinkKbps + ' kB/s') : '—';
+        }
+        if (!el) return;
+        // CAM 標題只留 fps；kB/s 在頂部置中
         const rf = s.rearFps > 0 ? s.rearFps : 0;
         const ff = s.frontFps > 0 ? s.frontFps : 0;
         const fps = Math.round(rf && ff ? (rf + ff) / 2 : (rf || ff || 0));
-        if (fps > 0) parts.push(fps + 'fps');
-        el.textContent = parts.length ? parts.join(' · ') : '—';
+        el.textContent = fps > 0 ? (fps + 'fps') : '—';
       }
 
       function tickCamStats() {
