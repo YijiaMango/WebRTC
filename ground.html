@@ -503,6 +503,24 @@
         });
       }
 
+      function wantAuto(q) {
+        if (!q.has('auto')) return false;
+        const v = String(q.get('auto') || '').toLowerCase();
+        return v === '' || v === '1' || v === 'true' || v === 'yes' || v === 'on';
+      }
+
+      function listenWhenReady(tries = 0) {
+        if (typeof mqtt !== 'undefined' && mqtt.connect) {
+          listen();
+          return;
+        }
+        if (tries >= 40) {
+          $('mqttState').textContent = 'MQTT lib missing';
+          return;
+        }
+        setTimeout(() => listenWhenReady(tries + 1), 100);
+      }
+
       function boot() {
         const q = new URLSearchParams(location.search);
         if (q.get('td')) $('tdUrl').value = q.get('td');
@@ -514,7 +532,7 @@
           $('nRate').textContent = String(hub.fwdWindow);
           hub.fwdWindow = 0;
         }, 1000);
-        if (q.get('auto') === '1') listen();
+        if (wantAuto(q)) listenWhenReady();
       }
 
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
