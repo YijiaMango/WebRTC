@@ -313,7 +313,8 @@
       color: var(--spot-300);
       box-shadow: inset 0 0 0 1px rgba(232, 200, 120, 0.08);
     }
-    .btn.vib:active {
+    .btn.vib:active,
+    .btn.vib.on {
       background: var(--spot);
       border-color: var(--spot);
       color: var(--stage-950);
@@ -683,6 +684,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h3l2-6 3 12 3-9 2 5h7"/><path d="M20 7v10M22 9v6"/></svg>
             <span class="lbl">長震</span>
           </button>
+          <button type="button" class="btn vib hit" id="torchBtn" title="燈光">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3v1"/><path d="M5.6 5.6l.7.7"/><path d="M18.4 5.6l-.7.7"/><path d="M3 12h1"/><path d="M20 12h1"/><path d="M8 12a4 4 0 0 1 8 0c0 2-1.2 3.2-2 4H10c-.8-.8-2-2-2-4z"/></svg>
+            <span class="lbl">燈光</span>
+          </button>
         </div>
       </section>
 
@@ -765,6 +770,7 @@
         camAr: null,   // 正反鏡頭共用預覽比例
         starting: false,
         armed: false,  // 已啟動；點任意處只觸發一次直到停止
+        torchOn: false,
         camStats: {
           rearFrames: 0,
           frontFrames: 0,
@@ -2470,6 +2476,7 @@
           state.data.camera = null;
           state.data.cameras = null;
         }
+        setTorchUi(false);
         applyPreviewAspect(3, 4, 'screen');
         paintCamInfo();
         scan();
@@ -2491,6 +2498,44 @@
         state.data.lastVibration = { pattern, accepted: ok };
         packet(true);
         toast(pattern === 0 ? '已停止震動' : (ok ? '已觸發震動' : '系統未接受震動指令'), ok ? 'ok' : 'info');
+      }
+
+      function setTorchUi(on) {
+        state.torchOn = !!on;
+        const btn = $('torchBtn');
+        if (btn) btn.classList.toggle('on', state.torchOn);
+        if (state.data) state.data.torch = state.torchOn;
+      }
+
+      async function toggleTorch() {
+        const stream = state.cameraRear || state.camera;
+        if (!stream) {
+          toast('先啟動相機', 'err');
+          return;
+        }
+        const track = stream.getVideoTracks && stream.getVideoTracks()[0];
+        if (!track) {
+          toast('找不到後置鏡頭', 'err');
+          return;
+        }
+        let caps = {};
+        try { caps = track.getCapabilities ? (track.getCapabilities() || {}) : {}; } catch (_) {}
+        if (!caps.torch) {
+          toast('此裝置不支援燈光／閃光燈', 'err');
+          return;
+        }
+        const next = !state.torchOn;
+        try {
+          await track.applyConstraints({ advanced: [{ torch: next }] });
+          setTorchUi(next);
+          log('Torch ' + (next ? 'ON' : 'OFF'));
+          toast(next ? '燈光已開' : '燈光已關', 'ok');
+          uplink(true);
+        } catch (e) {
+          setTorchUi(false);
+          log('Torch error: ' + ((e && e.message) || e));
+          toast('燈光失敗：' + ((e && e.message) || '不支援'), 'err');
+        }
       }
 
       // GPS 定位
@@ -3039,6 +3084,7 @@
         on('vibShort', () => vibrate(80));
         on('vibDouble', () => vibrate([70, 80, 70]));
         on('vibLong', () => vibrate(400));
+        on('torchBtn', () => { toggleTorch(); });
         // 點／觸任意處即啟動（無按鈕、無提示）
         document.addEventListener('pointerdown', tryStartFromAnywhere, true);
         // ?edge=720 或 ?long=720 → 自動模式長邊 ideal
