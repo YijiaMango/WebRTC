@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#12100e">
+  <title>Yijia Ground Hub · TD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --sat: env(safe-area-inset-top, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --stage-950: #12100e;
+      --stage-900: #1a1714;
+      --stage-800: #2c2620;
+      --stage-700: #3d342b;
+      --stage-500: #8a7a66;
+      --stage-400: #a89880;
+      --stage-300: #c4b49a;
+      --paper: #efe7d6;
+      --ink: #e8dfcf;
+      --spot: #d4a14a;
+      --spot-300: #e8c878;
+      --ok: #6ee7b7;
+      --bad: #fda4af;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(900px 500px at 12% -8%, rgba(212, 161, 74, 0.12), transparent 55%),
+        linear-gradient(160deg, #12100e, #1a1714 55%, #15120f);
+      color: var(--ink);
+      font-family: 'IBM Plex Sans', 'Noto Sans TC', sans-serif;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+    body {
+      padding: calc(12px + var(--sat)) calc(12px + var(--sar)) calc(16px + var(--sab)) calc(12px + var(--sal));
+    }
+    .shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      gap: 10px;
+    }
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      padding: 10px 12px;
+      border: 1px solid rgba(61, 52, 43, 0.7);
+      border-radius: 12px;
+      background: rgba(18, 16, 14, 0.82);
+      backdrop-filter: blur(10px);
+    }
+    .brand { font-weight: 700; letter-spacing: 0.04em; }
+    .brand .y { color: #fff; }
+    .brand .p { color: var(--spot); }
+    .ver {
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      color: var(--stage-500);
+      margin-right: auto;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 11px;
+      color: var(--stage-400);
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--stage-700); }
+    .dot.on { background: var(--spot); }
+    .dot.warn { background: var(--spot-300); }
+    .btn {
+      border: 1px solid var(--stage-700);
+      background: transparent;
+      color: var(--ink);
+      min-height: 34px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn.primary { background: var(--spot); border-color: var(--spot); color: var(--stage-950); }
+    .btn.stop { border-color: rgba(251, 113, 133, 0.45); color: var(--bad); }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+      gap: 10px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .panel {
+      border: 1px solid rgba(44, 38, 32, 0.95);
+      border-radius: 12px;
+      background: rgba(26, 23, 20, 0.72);
+      backdrop-filter: blur(8px);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .panel h2 {
+      margin: 0;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      color: var(--paper);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: center;
+    }
+    .panel h2 .sub {
+      color: var(--stage-500);
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-weight: 500;
+      font-size: 11px;
+    }
+    .field {
+      display: grid;
+      grid-template-columns: 72px 1fr;
+      gap: 6px 10px;
+      align-items: center;
+      font-size: 12px;
+    }
+    .field label { color: var(--stage-500); }
+    input {
+      width: 100%;
+      min-width: 0;
+      background: #12100e;
+      color: var(--ink);
+      border: 1px solid var(--stage-700);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .hint {
+      margin: 0;
+      font-size: 11px;
+      color: var(--stage-500);
+      line-height: 1.45;
+    }
+    .hint code, .proto code {
+      color: var(--spot-300);
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 11px;
+    }
+    .proto {
+      margin: 0;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--stage-800);
+      background: rgba(18, 16, 14, 0.85);
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--stage-300);
+      white-space: pre-wrap;
+      overflow: auto;
+      max-height: 220px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .stat {
+      background: rgba(18, 16, 14, 0.7);
+      border: 1px solid var(--stage-800);
+      border-radius: 8px;
+      padding: 8px;
+      text-align: center;
+    }
+    .stat small { display: block; color: var(--stage-500); font-size: 10px; }
+    .stat b {
+      font-size: 18px;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      color: var(--spot-300);
+    }
+    .devices {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 8px;
+    }
+    .card {
+      border: 1px solid var(--stage-800);
+      border-radius: 10px;
+      background: rgba(18, 16, 14, 0.72);
+      padding: 10px;
+      display: grid;
+      gap: 6px;
+    }
+    .card.offline { opacity: 0.45; }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: baseline;
+    }
+    .card-head strong {
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      color: var(--spot-300);
+      font-size: 13px;
+    }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--ok);
+    }
+    .badge.off { color: var(--stage-500); }
+    .meta { font-size: 11px; color: var(--stage-400); }
+    .kv {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 2px 8px;
+      font-size: 11px;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    }
+    .kv .k { color: var(--stage-500); }
+    .kv .v { text-align: right; color: var(--stage-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .empty {
+      border: 1px dashed var(--stage-700);
+      border-radius: 10px;
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--stage-500);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <div class="brand"><span class="y">Yijia</span> <span class="p">Ground Hub</span></div>
+      <div class="ver">v.261214 · TD</div>
+      <span class="pill"><i class="dot" id="mqttDot"></i><span id="mqttState">MQTT OFF</span></span>
+      <span class="pill"><i class="dot" id="tdDot"></i><span id="tdState">TD OFF</span></span>
+      <a class="btn" href="./sensor.html" target="_blank" rel="noopener">手機 SensorHub</a>
+    </header>
+
+    <div class="grid">
+      <aside class="panel">
+        <h2>握手 / 轉發 <span class="sub" id="roomLabel">room —</span></h2>
+        <div class="field">
+          <label for="room">房間</label>
+          <input id="room" maxlength="8" spellcheck="false" value="321">
+        </div>
+        <div class="field">
+          <label for="tdUrl">TD WS</label>
+          <input id="tdUrl" spellcheck="false" value="ws://127.0.0.1:9988">
+        </div>
+        <div class="actions">
+          <button type="button" class="btn primary" id="listen">開始接收</button>
+          <button type="button" class="btn stop" id="stop">停止</button>
+          <button type="button" class="btn" id="tdConnect">連 TD</button>
+        </div>
+        <div class="stats">
+          <div class="stat"><small>在線設備</small><b id="nOnline">0</b></div>
+          <div class="stat"><small>已知設備</small><b id="nKnown">0</b></div>
+          <div class="stat"><small>轉發/秒</small><b id="nRate">0</b></div>
+        </div>
+        <p class="hint">
+          1. TD：WebSocket DAT → Active On、Server 模式、Port <code>9988</code><br>
+          2. 本機開此頁，房間碼與手機相同，按「開始接收」<br>
+          3. 手機 <code>sensor.html</code> 按「啟動」自動上報<br>
+          4. 本頁把每包 JSON 一行轉到 TD；也可讀 <code>window.YijiaGroundHub</code>
+        </p>
+        <h2>協定</h2>
+        <pre class="proto" id="proto"></pre>
+      </aside>
+
+      <section class="panel">
+        <h2>DEVICES <span class="sub" id="devSub">等待連線</span></h2>
+        <div class="devices" id="devices">
+          <div class="empty" id="empty">尚未有設備。手機開 SensorHub，同一房間碼啟動即可。</div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js"></script>
+  <script>
+    (() => {
+      const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
+      const TOPIC_ROOT = 'yijia/sensorhub';
+      const STALE_MS = 5000;
+      const $ = (id) => document.getElementById(id);
+
+      const hub = {
+        room: '321',
+        mqtt: null,
+        td: null,
+        devices: Object.create(null),
+        fwdCount: 0,
+        fwdWindow: 0,
+        listening: false
+      };
+      window.YijiaGroundHub = hub;
+
+      $('proto').textContent = [
+        'Broker  ' + MQTT_URL,
+        'Sub     ' + TOPIC_ROOT + '/{room}/#',
+        'Dev     ' + TOPIC_ROOT + '/{room}/dev/{deviceId}',
+        'Pres    ' + TOPIC_ROOT + '/{room}/presence/{deviceId}',
+        '',
+        'envelope =',
+        '{ v, kind: hello|telemetry|bye, room, deviceId, label, ts, live, data }',
+        '',
+        'TD 收到：一行 JSON（UTF-8 text frame）',
+        '也可輪詢 window.YijiaGroundHub.devices'
+      ].join('\n');
+
+      function setDot(id, on, warn) {
+        const el = $(id);
+        if (!el) return;
+        el.className = 'dot' + (on ? ' on' : warn ? ' warn' : '');
+      }
+
+      function readRoom() {
+        let room = ($('room').value || '321').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        if (!room) room = '321';
+        hub.room = room;
+        $('room').value = room;
+        $('roomLabel').textContent = 'room ' + room;
+        return room;
+      }
+
+      function fmt(v, n = 1) {
+        return v == null || Number.isNaN(Number(v)) ? '—' : Number(v).toFixed(n);
+      }
+
+      function upsertDevice(msg, fromPresence) {
+        if (!msg || !msg.deviceId) return;
+        const id = String(msg.deviceId);
+        const prev = hub.devices[id] || { id, firstSeen: Date.now() };
+        const next = {
+          ...prev,
+          id,
+          label: msg.label || (msg.device && (msg.device.model || msg.device.browser)) || prev.label || id,
+          online: msg.kind === 'bye' || msg.online === false ? false : true,
+          lastSeen: Date.now(),
+          lastKind: msg.kind || (fromPresence ? 'presence' : 'telemetry'),
+          device: msg.device || prev.device || null,
+          live: msg.live || prev.live || null,
+          data: msg.data || prev.data || null,
+          raw: msg
+        };
+        if (msg.kind === 'bye') next.online = false;
+        hub.devices[id] = next;
+        renderDevices();
+        return next;
+      }
+
+      function prune() {
+        const now = Date.now();
+        let changed = false;
+        Object.values(hub.devices).forEach((d) => {
+          if (d.online && now - d.lastSeen > STALE_MS) {
+            d.online = false;
+            changed = true;
+          }
+        });
+        if (changed) renderDevices();
+      }
+
+      function renderDevices() {
+        const list = Object.values(hub.devices).sort((a, b) => {
+          if (a.online !== b.online) return a.online ? -1 : 1;
+          return b.lastSeen - a.lastSeen;
+        });
+        const online = list.filter((d) => d.online).length;
+        $('nOnline').textContent = String(online);
+        $('nKnown').textContent = String(list.length);
+        $('devSub').textContent = online ? (online + ' online') : '等待設備';
+
+        const root = $('devices');
+        if (!list.length) {
+          root.innerHTML = '<div class="empty" id="empty">尚未有設備。手機開 SensorHub，同一房間碼啟動即可。</div>';
+          return;
+        }
+        root.innerHTML = list.map((d) => {
+          const o = d.data && d.data.orientation;
+          const g = d.data && d.data.gyro;
+          const gps = d.data && d.data.gps;
+          const bat = d.data && d.data.battery;
+          const live = d.live || {};
+          return `<article class="card${d.online ? '' : ' offline'}" data-id="${d.id}">
+            <div class="card-head">
+              <strong>${d.id}</strong>
+              <span class="badge${d.online ? '' : ' off'}">${d.online ? 'LIVE' : 'OFF'}</span>
+            </div>
+            <div class="meta">${d.label || '—'}</div>
+            <div class="kv">
+              <span class="k">cam/mic/imu</span><span class="v">${live.camera ? 'CAM' : '—'} ${live.mic ? 'MIC' : '—'} ${live.motion ? 'IMU' : '—'}</span>
+              <span class="k">α β γ</span><span class="v">${fmt(o && o.alpha)} ${fmt(o && o.beta)} ${fmt(o && o.gamma)}</span>
+              <span class="k">gyro</span><span class="v">${fmt(g && g.x)} ${fmt(g && g.y)} ${fmt(g && g.z)}</span>
+              <span class="k">gps</span><span class="v">${gps && gps.latitude != null ? fmt(gps.latitude, 5) + ',' + fmt(gps.longitude, 5) : '—'}</span>
+              <span class="k">batt</span><span class="v">${bat && bat.level != null ? Math.round(bat.level * 100) + '%' : '—'}</span>
+              <span class="k">age</span><span class="v">${Math.max(0, Math.round((Date.now() - d.lastSeen) / 100) / 10)}s</span>
+            </div>
+          </article>`;
+        }).join('');
+      }
+
+      function forwardTd(obj) {
+        const line = JSON.stringify(obj);
+        if (hub.td && hub.td.readyState === WebSocket.OPEN) {
+          try {
+            hub.td.send(line);
+            hub.fwdCount += 1;
+            hub.fwdWindow += 1;
+          } catch (_) {}
+        }
+      }
+
+      function connectTd() {
+        const url = ($('tdUrl').value || '').trim();
+        if (!url) return;
+        try { if (hub.td) hub.td.close(); } catch (_) {}
+        hub.td = null;
+        setDot('tdDot', false, true);
+        $('tdState').textContent = 'TD …';
+        let ws;
+        try {
+          ws = new WebSocket(url);
+        } catch (e) {
+          $('tdState').textContent = 'TD ERR';
+          setDot('tdDot', false);
+          return;
+        }
+        hub.td = ws;
+        ws.addEventListener('open', () => {
+          setDot('tdDot', true);
+          $('tdState').textContent = 'TD ON';
+          forwardTd({ v: 1, kind: 'ground', room: hub.room, ts: Date.now(), event: 'td-open' });
+        });
+        ws.addEventListener('close', () => {
+          if (hub.td === ws) {
+            setDot('tdDot', false);
+            $('tdState').textContent = 'TD OFF';
+          }
+        });
+        ws.addEventListener('error', () => {
+          $('tdState').textContent = 'TD ERR';
+          setDot('tdDot', false);
+        });
+      }
+
+      function stopAll() {
+        hub.listening = false;
+        try { if (hub.mqtt) hub.mqtt.end(true); } catch (_) {}
+        hub.mqtt = null;
+        try { if (hub.td) hub.td.close(); } catch (_) {}
+        hub.td = null;
+        setDot('mqttDot', false);
+        setDot('tdDot', false);
+        $('mqttState').textContent = 'MQTT OFF';
+        $('tdState').textContent = 'TD OFF';
+        $('devSub').textContent = '已停止';
+      }
+
+      function listen() {
+        if (typeof mqtt === 'undefined' || !mqtt.connect) {
+          $('mqttState').textContent = 'MQTT lib missing';
+          return;
+        }
+        const room = readRoom();
+        stopAll();
+        hub.listening = true;
+        $('mqttState').textContent = 'MQTT …';
+        setDot('mqttDot', false, true);
+        const client = mqtt.connect(MQTT_URL, {
+          clientId: 'ground_' + Math.random().toString(16).slice(2, 10),
+          clean: true,
+          reconnectPeriod: 2500,
+          connectTimeout: 8000,
+          keepalive: 30
+        });
+        hub.mqtt = client;
+        const sub = `${TOPIC_ROOT}/${room}/#`;
+        client.on('connect', () => {
+          setDot('mqttDot', true);
+          $('mqttState').textContent = 'MQTT ON';
+          client.subscribe(sub, { qos: 0 });
+          connectTd();
+        });
+        client.on('message', (topic, buf) => {
+          let msg = null;
+          try { msg = JSON.parse(buf.toString()); } catch (_) { return; }
+          if (!msg || typeof msg !== 'object') return;
+          const presence = /\/presence\//.test(topic);
+          const dev = upsertDevice(msg, presence);
+          if (msg.kind !== 'bye' && !presence) {
+            forwardTd({
+              v: 1,
+              kind: 'device',
+              room,
+              topic,
+              deviceId: msg.deviceId,
+              label: (dev && dev.label) || msg.label,
+              ts: msg.ts || Date.now(),
+              live: msg.live || null,
+              data: msg.data || null,
+              device: msg.device || null
+            });
+          } else if (msg.kind === 'bye' || msg.online === false) {
+            forwardTd({
+              v: 1,
+              kind: 'device-offline',
+              room,
+              deviceId: msg.deviceId,
+              ts: Date.now()
+            });
+          }
+        });
+        client.on('close', () => {
+          if (hub.mqtt === client) {
+            setDot('mqttDot', false);
+            $('mqttState').textContent = 'MQTT OFF';
+          }
+        });
+        client.on('error', () => {
+          $('mqttState').textContent = 'MQTT ERR';
+          setDot('mqttDot', false);
+        });
+      }
+
+      function boot() {
+        const q = new URLSearchParams(location.search);
+        if (q.get('room')) $('room').value = q.get('room');
+        if (q.get('td')) $('tdUrl').value = q.get('td');
+        readRoom();
+        $('listen').addEventListener('click', listen);
+        $('stop').addEventListener('click', stopAll);
+        $('tdConnect').addEventListener('click', connectTd);
+        $('room').addEventListener('change', readRoom);
+        setInterval(() => {
+          prune();
+          $('nRate').textContent = String(hub.fwdWindow);
+          hub.fwdWindow = 0;
+        }, 1000);
+        // URL ?auto=1 自動聽
+        if (q.get('auto') === '1') listen();
+      }
+
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+      else boot();
+    })();
+  </script>
+</body>
+</html>
