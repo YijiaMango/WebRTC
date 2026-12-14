@@ -57,5 +57,5 @@ Web Render URL = http://127.0.0.1:8000/ground.html?auto=1
 
 常用通道：`alpha beta gamma absAlpha ax ay az gx gy gz compass lat lon micRms ptrX ptrY ptrP batt camRearW camFrontW`…
 
-- 身份：`deviceId`（localStorage）
+- 身份：`raid`（localStorage；舊欄位 `deviceId` 相容）
 - 推 Pages：只覆寫 `sensor.html`／`ground.html`／`td_mqtt_script.py`，勿動 `index.html`

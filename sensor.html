@@ -582,7 +582,7 @@
       <div class="brand"><span class="yijia">Yijia</span> <span class="product">SensorHub</span></div>
       <div class="ver">v.261214</div>
       <div class="touch-readout link-readout">
-        <div><span>iid </span><b id="deviceId" class="hit" title="">—</b></div>
+        <div><span>raid </span><b id="deviceId" class="hit" title="">—</b></div>
         <div class="link-status"><i class="dot" id="linkDot"></i><b id="linkState" class="off">OFF</b></div>
       </div>
       <span class="hidden"><i class="dot" id="secureDot"></i><span id="secure">…</span></span>
@@ -690,7 +690,8 @@
       const $ = (id) => document.getElementById(id);
       const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
       const TOPIC_ROOT = 'yijia/sensorhub';
-      const LS_DEVICE = 'yijia.sensor.deviceId';
+      const LS_DEVICE = 'yijia.sensor.raid';
+      const LS_DEVICE_LEGACY = 'yijia.sensor.deviceId';
 
       const state = {
         motion: false,
@@ -841,12 +842,16 @@
 
       function ensureDeviceId() {
         let id = '';
-        try { id = localStorage.getItem(LS_DEVICE) || ''; } catch (_) {}
+        try { id = localStorage.getItem(LS_DEVICE) || localStorage.getItem(LS_DEVICE_LEGACY) || ''; } catch (_) {}
         if (!/^[a-f0-9]{8}$/i.test(id)) {
           id = uid8();
-          try { localStorage.setItem(LS_DEVICE, id); } catch (_) {}
         }
-        state.deviceId = id.toLowerCase();
+        id = id.toLowerCase();
+        try {
+          localStorage.setItem(LS_DEVICE, id);
+          localStorage.removeItem(LS_DEVICE_LEGACY);
+        } catch (_) {}
+        state.deviceId = id;
         if ($('deviceId')) $('deviceId').textContent = state.deviceId;
         return state.deviceId;
       }
@@ -991,7 +996,8 @@
         return round1({
           v: 1,
           kind: 'telemetry',
-          deviceId: state.deviceId,
+          raid: state.deviceId,
+          deviceId: state.deviceId, // 相容舊 TD；身份＝RAID
           label: probe.model || probe.androidModel || probe.browser || state.deviceId,
           ts: Date.now(),
           device: {
@@ -1148,10 +1154,10 @@
         const id = state.deviceId || ensureDeviceId();
         if (state.mqtt && state.linkOn) {
           mqttPublish(topicPresence(id), {
-            v: 1, kind: 'bye', deviceId: id, ts: Date.now(), online: false
+            v: 1, kind: 'bye', raid: id, deviceId: id, ts: Date.now(), online: false
           }, true);
           mqttPublish(topicDev(id), {
-            v: 1, kind: 'bye', deviceId: id, ts: Date.now()
+            v: 1, kind: 'bye', raid: id, deviceId: id, ts: Date.now()
           }, false);
         }
         try { if (state.mqtt) state.mqtt.end(true); } catch (_) {}
@@ -1176,7 +1182,7 @@
         linkDisconnect(true);
         setLinkUi(false);
         if ($('linkState')) $('linkState').textContent = '…';
-        toast('正在以 IID ' + id + ' 上報…');
+        toast('正在以 RAID ' + id + ' 上報…');
         const client = mqtt.connect(MQTT_URL, {
           clientId: 'sensor_' + id + '_' + Math.random().toString(16).slice(2, 8),
           clean: true,
@@ -1190,6 +1196,7 @@
           mqttPublish(topicPresence(id), {
             v: 1,
             kind: 'hello',
+            raid: id,
             deviceId: id,
             ts: Date.now(),
             online: true,
@@ -1199,7 +1206,7 @@
           }, true);
           uplink(true);
           log('Link connected id=' + id);
-          toast('已上報 IID ' + id, 'ok');
+          toast('已上報 RAID ' + id, 'ok');
         });
         client.on('reconnect', () => {
           if ($('linkState')) $('linkState').textContent = '…';
@@ -1216,7 +1223,8 @@
       // 更新即時 JSON 資料封包（隱藏；節流後同步上報）
       function packet(force = false) {
         state.data.timestamp = Date.now();
-        state.data.deviceId = state.deviceId || ensureDeviceId();
+        state.data.raid = state.deviceId || ensureDeviceId();
+        state.data.deviceId = state.data.raid;
         const now = performance.now();
         if (!force && now - state.lastPacketRender < 120) {
           uplink(false);
@@ -2934,14 +2942,14 @@
 
           try { await battery(false); } catch (_) {}
           scan();
-          // 感測啟動後自動以設備 IID 上報給地端／TD
+          // 感測啟動後自動以 RAID 上報給地端／TD
           try { linkConnect(); } catch (e) { fails.push('上報：' + ((e && e.message) || e)); }
           if (fails.length) {
             log(fails.join(' | '));
             toast(fails.join('；'), fails.some((f) => /相機/.test(f)) ? 'err' : 'info');
           } else {
             log('全部啟動');
-            toast('感測已啟動，IID ' + state.deviceId, 'ok');
+            toast('感測已啟動，RAID ' + state.deviceId, 'ok');
           }
         } catch (e) {
           state.armed = false;
@@ -2985,7 +2993,7 @@
         setLinkUi(false);
         const idEl = $('deviceId');
         if (idEl) {
-          idEl.addEventListener('click', () => copyText(state.deviceId || ensureDeviceId(), '已複製 IID'));
+          idEl.addEventListener('click', () => copyText(state.deviceId || ensureDeviceId(), '已複製 RAID'));
         }
         window.addEventListener('beforeunload', () => linkDisconnect(true));
 

@@ -198,7 +198,7 @@ def _flush_tables(scriptOp):
 	# 1) 完整 JSON
 	tin = _ensure_table(scriptOp, TABLE_IN)
 	tin.clear()
-	tin.appendRow(['deviceId', 'label', 'ts', 'json'])
+	tin.appendRow(['raid', 'label', 'ts', 'json'])
 	flat_rows = []
 	for did, pack in rows:
 		tin.appendRow([
@@ -208,6 +208,7 @@ def _flush_tables(scriptOp):
 			json.dumps(pack, ensure_ascii=False)
 		])
 		f = _flatten(pack)
+		f['raid'] = str(did)
 		f['deviceId'] = str(did)
 		f['label'] = str(pack.get('label') or '')
 		f['ts'] = pack.get('ts', '')
@@ -216,7 +217,7 @@ def _flush_tables(scriptOp):
 	# 2) 攤平寬表（每設備一列）
 	keys = []
 	seen = set()
-	for pref in ('deviceId', 'label', 'ts') + tuple(_NUM_PRIORITY):
+	for pref in ('raid', 'deviceId', 'label', 'ts') + tuple(_NUM_PRIORITY):
 		if pref not in seen:
 			keys.append(pref)
 			seen.add(pref)
@@ -264,11 +265,13 @@ def _ingest(obj):
 	global _dirty
 	if not isinstance(obj, dict):
 		return
-	did = obj.get('deviceId')
+	did = obj.get('raid') or obj.get('deviceId')
 	if not did:
-		# ground 握手等無 deviceId：略過表，但可記 status
+		# ground 握手等無 RAID：略過表，但可記 status
 		return
 	did = str(did)
+	obj['raid'] = did
+	obj['deviceId'] = did
 	with _lock:
 		if obj.get('kind') in ('device-offline', 'bye') or obj.get('online') is False:
 			_latest.pop(did, None)

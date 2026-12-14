@@ -245,7 +245,7 @@
 
     <div class="grid">
       <aside class="panel">
-        <h2>握手 / 轉發 <span class="sub">by device IID</span></h2>
+        <h2>握手 / 轉發 <span class="sub">by RAID</span></h2>
         <div class="field">
           <label for="tdUrl">TD WS</label>
           <input id="tdUrl" spellcheck="false" value="ws://127.0.0.1:9988">
@@ -328,6 +328,7 @@
         forwardTd({
           v: 1,
           kind: 'device-offline',
+          raid: id,
           deviceId: id,
           reason: reason || 'gone',
           ts: Date.now()
@@ -336,8 +337,8 @@
       }
 
       function upsertDevice(msg, fromPresence) {
-        if (!msg || !msg.deviceId) return;
-        const id = String(msg.deviceId);
+        if (!msg || !(msg.raid || msg.deviceId)) return;
+        const id = String(msg.raid || msg.deviceId);
         if (msg.kind === 'bye' || msg.online === false) {
           removeDevice(id, 'bye');
           return null;
@@ -484,6 +485,7 @@
               ...raw,
               v: 1,
               kind: 'device',
+              raid: d.id,
               deviceId: d.id,
               label: d.label,
               ts: Date.now(),
@@ -581,7 +583,8 @@
               ...msg,
               kind: msg.kind || 'device',
               topic,
-              deviceId: msg.deviceId,
+              raid: msg.raid || msg.deviceId,
+              deviceId: msg.raid || msg.deviceId,
               label: dev.label || msg.label,
               ts: msg.ts || Date.now(),
               live: msg.live || dev.live || null,
