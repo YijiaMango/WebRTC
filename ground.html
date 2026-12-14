@@ -590,7 +590,8 @@
             const rear = cams && cams.environment;
             const front = cams && cams.user;
             const o = (msg.data && msg.data.orientation) || (dev.data && dev.data.orientation) || {};
-            const oa = (msg.data && msg.data.orientationAbsolute) || {};
+            const oa = (msg.data && msg.data.orientationAbsolute) || (msg.data && msg.data.absOrient) || {};
+            const best = (msg.data && msg.data.orientBest) || {};
             const mot = (msg.data && msg.data.motion) || {};
             const ig = mot.includingGravity || {};
             const rr = mot.rotationRate || {};
@@ -625,8 +626,13 @@
               camFrontW: front && front.width != null ? front.width : null,
               camFrontH: front && front.height != null ? front.height : null,
               aspectLabel: aspect && aspect.label ? aspect.label : null,
-              alpha: o.alpha, beta: o.beta, gamma: o.gamma,
-              absAlpha: oa.alpha, absBeta: oa.beta, absGamma: oa.gamma,
+              // CHOP 主通道：抗漂移最佳組
+              alpha: best.alpha != null ? best.alpha : o.alpha,
+              beta: best.beta != null ? best.beta : o.beta,
+              gamma: best.gamma != null ? best.gamma : o.gamma,
+              absAlpha: oa.filteredAlpha != null ? oa.filteredAlpha : oa.alpha,
+              absBeta: oa.filteredBeta != null ? oa.filteredBeta : oa.beta,
+              absGamma: oa.filteredGamma != null ? oa.filteredGamma : oa.gamma,
               compass: o.compassHeading != null ? o.compassHeading : mag.heading,
               ax: ig.x, ay: ig.y, az: ig.z,
               gx: rr.alpha != null ? rr.alpha : gyro.x,

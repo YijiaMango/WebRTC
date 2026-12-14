@@ -147,9 +147,9 @@ def _pick_primary(rows):
 				flat[k] = float(pack[k])
 	# 巢狀常見路徑別名（對齊 SensorHub slimPayload）
 	aliases = {
-		'alpha': ['data_orientation_alpha', 'orientation_alpha'],
-		'beta': ['data_orientation_beta', 'orientation_beta'],
-		'gamma': ['data_orientation_gamma', 'orientation_gamma'],
+		'alpha': ['data_orientBest_alpha', 'data_orientationUi_alpha', 'data_orientation_alpha', 'orientation_alpha'],
+		'beta': ['data_orientBest_beta', 'data_orientationUi_beta', 'data_orientation_beta', 'orientation_beta'],
+		'gamma': ['data_orientBest_gamma', 'data_orientationUi_gamma', 'data_orientation_gamma', 'orientation_gamma'],
 		'absAlpha': [
 			'data_orientationAbsolute_alpha',
 			'data_absOrient_filteredAlpha',

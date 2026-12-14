@@ -1707,15 +1707,14 @@
             filteredAlpha: aa, filteredBeta: ab, filteredGamma: ag
           });
           state.data.orientationAbsolute = round1({ alpha: aa, beta: ab, gamma: ag, absolute: true });
-          paintOrientUi(eul.alpha, eul.beta, eul.gamma, true);
         } else {
           const a = filtGyro('alpha', eul.alpha, { wrap360: true });
           const b = filtGyro('beta', eul.beta);
           const g = filtGyro('gamma', eul.gamma);
           state.data.relOrient = round1({ alpha: a, beta: b, gamma: g });
           state.data.orientation = round1({ alpha: a, beta: b, gamma: g, absolute: false });
-          if (!hasAbsOrient()) paintOrientUi(eul.alpha, eul.beta, eul.gamma, false);
         }
+        publishBestOrient();
       }
 
       function startGenericSensors() {
@@ -1782,8 +1781,8 @@
         open('Magnetometer', window.Magnetometer, (s) => {
           let heading = Math.atan2(s.y, s.x) * 180 / Math.PI;
           if (heading < 0) heading += 360;
-          setSensor('compass', 'barCompass', heading, { min: 0, max: 360, suffix: '°' });
           state.data.magnetometer = round1({ x: s.x, y: s.y, z: s.z, heading });
+          publishBestOrient();
           markMotionSample();
         });
         open('TemperatureSensor', window.TemperatureSensor, (s) => {
@@ -2053,14 +2052,70 @@
         return v == null || Number.isNaN(Number(v)) ? null : Number(v);
       }
 
-      // UI 只顯示一組姿態：有絕對（對地）優先，否則相對
-      function paintOrientUi(alpha, beta, gamma, fromAbs) {
-        const fa = alpha != null ? filtGyro(fromAbs ? 'uiAbsA' : 'uiRelA', alpha, { wrap360: true }) : null;
-        const fb = beta != null ? filtGyro(fromAbs ? 'uiAbsB' : 'uiRelB', beta) : null;
-        const fg = gamma != null ? filtGyro(fromAbs ? 'uiAbsG' : 'uiRelG', gamma) : null;
+      // 抗漂移優先：偏航＝羅盤＞絕對α；俯仰／橫滾＝絕對＞相對（對地平）
+      function publishBestOrient() {
+        const d = state.data || (state.data = {});
+        const o = d.orientation || {};
+        const oa = d.orientationAbsolute || d.absOrient || {};
+        const mag = d.magnetometer || {};
+        const compass =
+          num(o.compassHeading)
+          ?? num(mag.heading)
+          ?? null;
+        const absA = num(oa.filteredAlpha != null ? oa.filteredAlpha : oa.alpha);
+        const absB = num(oa.filteredBeta != null ? oa.filteredBeta : oa.beta);
+        const absG = num(oa.filteredGamma != null ? oa.filteredGamma : oa.gamma);
+        const relA = num(o.alpha);
+        const relB = num(o.beta);
+        const relG = num(o.gamma);
+
+        let yaw = null;
+        let yawSrc = null;
+        if (compass != null) {
+          yaw = compass;
+          yawSrc = 'compass';
+        } else if (absA != null) {
+          yaw = absA;
+          yawSrc = 'absolute';
+        } else if (o.absolute && relA != null) {
+          yaw = relA;
+          yawSrc = 'orientation-absolute';
+        } else if (relA != null) {
+          yaw = relA;
+          yawSrc = 'relative';
+        }
+
+        let pitch = null;
+        let roll = null;
+        let prSrc = null;
+        if (absB != null || absG != null) {
+          pitch = absB;
+          roll = absG;
+          prSrc = 'absolute';
+        } else {
+          pitch = relB;
+          roll = relG;
+          prSrc = relB != null || relG != null ? 'relative' : null;
+        }
+
+        const fa = yaw != null ? filtGyro('bestYaw', yaw, { wrap360: true }) : null;
+        const fb = pitch != null ? filtGyro('bestPitch', pitch) : null;
+        const fg = roll != null ? filtGyro('bestRoll', roll) : null;
         if (fa != null) setSensor('alpha', 'barAlpha', fa, { min: 0, max: 360 });
         if (fb != null) setSensor('beta', 'barBeta', fb, { min: -180, max: 180, bipolar: true });
         if (fg != null) setSensor('gamma', 'barGamma', fg, { min: -90, max: 90, bipolar: true });
+        if (compass != null) setSensor('compass', 'barCompass', filtGyro('bestComp', compass, { wrap360: true }), { min: 0, max: 360, suffix: '°' });
+
+        d.orientBest = round1({
+          alpha: fa,
+          beta: fb,
+          gamma: fg,
+          yawSource: yawSrc,
+          pitchRollSource: prSrc,
+          stable: yawSrc === 'compass' || yawSrc === 'absolute' || yawSrc === 'orientation-absolute'
+        });
+        // TD 常用頂層 alpha/beta/gamma：改吐最穩那組
+        d.orientationUi = d.orientBest;
       }
 
       function setBar(barId, value, { min = 0, max = 1, bipolar = false } = {}) {
@@ -2118,24 +2173,23 @@
         const fa = alpha != null ? filtGyro('alpha', alpha, { wrap360: true }) : null;
         const fb = beta != null ? filtGyro('beta', beta) : null;
         const fg = gamma != null ? filtGyro('gamma', gamma) : null;
-        if (heading != null) setSensor('compass', 'barCompass', heading, { min: 0, max: 360, suffix: '°' });
+        if (heading != null) {
+          state.data.orientation = state.data.orientation || {};
+        }
         state.data.orientation = round1({
           alpha: fa,
           beta: fb,
           gamma: fg,
           absolute: !!e.absolute,
-          compassHeading: heading,
+          compassHeading: heading != null ? heading : (state.data.orientation && state.data.orientation.compassHeading),
           filter: GYRO_FILTER
         });
-        // 有絕對來源時 UI 留給 orientAbs／AbsoluteOrientation；此事件若本身 absolute 也直接畫
         if (e.absolute) {
           state.data.orientationAbsolute = round1({
             alpha: fa, beta: fb, gamma: fg, absolute: true, filter: GYRO_FILTER
           });
-          paintOrientUi(alpha, beta, gamma, true);
-        } else if (!hasAbsOrient()) {
-          paintOrientUi(alpha, beta, gamma, false);
         }
+        publishBestOrient();
         markMotionSample();
       }
 
@@ -2151,9 +2205,6 @@
         const fa = alpha != null ? filtGyro('absAlpha', alpha, { wrap360: true }) : null;
         const fb = beta != null ? filtGyro('absBeta', beta) : null;
         const fg = gamma != null ? filtGyro('absGamma', gamma) : null;
-        if (e.absolute && fa != null && state.data.orientation?.compassHeading == null) {
-          setSensor('compass', 'barCompass', fa, { min: 0, max: 360, suffix: '°' });
-        }
         state.data.orientationAbsolute = round1({
           alpha: fa,
           beta: fb,
@@ -2161,7 +2212,14 @@
           absolute: e.absolute,
           filter: GYRO_FILTER
         });
-        paintOrientUi(alpha, beta, gamma, true);
+        // 無 compass 時用絕對偏航當羅盤備援
+        if (fa != null && state.data.orientation?.compassHeading == null) {
+          state.data.magnetometer = state.data.magnetometer || {};
+          if (state.data.magnetometer.heading == null) {
+            state.data.magnetometer.heading = fa;
+          }
+        }
+        publishBestOrient();
         markMotionSample();
       }
 
