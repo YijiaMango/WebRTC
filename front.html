@@ -2,13 +2,77 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FRONT · TD</title>
-  <script>
-    // TD 滿版前鏡：cover + 無 HUD
-    var q = location.search ? location.search.slice(1) + '&' : '';
-    location.replace('view.html?' + q + 'cam=front&fit=cover&hud=0');
-  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000">
+  <title>front</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+    #shot {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; background: #000; display: block; border: 0;
+    }
+  </style>
 </head>
-<body>FRONT</body>
+<body>
+  <img id="shot" alt="">
+  <script src="/mqtt.min.js"></script>
+  <script src="https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js"></script>
+  <script>
+    (() => {
+      const CAM = 'front';
+      const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
+      const ROOT = 'yijia/sensorhub';
+      const q = new URLSearchParams(location.search);
+      const raid = (q.get('raid') || q.get('id') || '').trim();
+      const shot = document.getElementById('shot');
+      let lastSrc = '';
+
+      function toDataUrl(buf) {
+        const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+        if (!u8.byteLength) return null;
+        let s = '';
+        const step = 0x8000;
+        for (let i = 0; i < u8.length; i += step) {
+          s += String.fromCharCode.apply(null, u8.subarray(i, i + step));
+        }
+        return 'data:image/jpeg;base64,' + btoa(s);
+      }
+
+      function paint(buf) {
+        const url = toDataUrl(buf);
+        if (!url) return;
+        shot.src = url;
+        if (lastSrc && lastSrc.indexOf('blob:') === 0) {
+          try { URL.revokeObjectURL(lastSrc); } catch (_) {}
+        }
+        lastSrc = url;
+      }
+
+      function boot(n) {
+        if (typeof mqtt === 'undefined' || !mqtt.connect) {
+          if ((n || 0) < 50) setTimeout(() => boot((n || 0) + 1), 100);
+          return;
+        }
+        const client = mqtt.connect(MQTT_URL, {
+          clientId: 'td_front_' + Math.random().toString(16).slice(2, 8),
+          clean: true,
+          reconnectPeriod: 2000,
+          connectTimeout: 10000,
+          keepalive: 30
+        });
+        client.on('connect', () => {
+          client.subscribe(raid ? (ROOT + '/frame/' + raid + '/' + CAM) : (ROOT + '/frame/+/' + CAM), { qos: 0 });
+        });
+        client.on('message', (topic, buf, packet) => {
+          if (packet && packet.retain) return;
+          const m = String(topic || '').match(/\/frame\/([^/]+)\/(rear|front)$/);
+          if (!m || m[2] !== CAM) return;
+          if (raid && m[1] !== raid) return;
+          paint(buf);
+        });
+      }
+      boot(0);
+    })();
+  </script>
+</body>
 </html>

@@ -996,7 +996,7 @@
           c = document.createElement('canvas');
           state.frameCanvas = c;
         }
-        const maxW = 320;
+        const maxW = 360;
         const scale = Math.min(1, maxW / video.videoWidth);
         const w = Math.max(2, Math.round(video.videoWidth * scale));
         const h = Math.max(2, Math.round(video.videoHeight * scale));
@@ -1010,19 +1010,33 @@
         } catch (_) {
           return;
         }
-        if (typeof c.toBlob !== 'function') return;
-        c.toBlob((blob) => {
-          if (!blob || !state.mqtt) return;
-          blob.arrayBuffer().then((ab) => {
-            try {
-              state.mqtt.publish(topicFrame(id, face), new Uint8Array(ab), { qos: 0, retain: false });
-            } catch (_) {}
-          }).catch(() => {});
-        }, 'image/jpeg', 0.52);
+        const send = (u8) => {
+          if (!u8 || !u8.byteLength || !state.mqtt) return;
+          try {
+            state.mqtt.publish(topicFrame(id, face), u8, { qos: 0, retain: false });
+          } catch (_) {}
+        };
+        // toDataURL 比 toBlob 穩（部分 WebView 沒 blob）
+        try {
+          const dataUrl = c.toDataURL('image/jpeg', 0.48);
+          const b64 = dataUrl.split(',')[1];
+          if (!b64) return;
+          const bin = atob(b64);
+          const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          send(u8);
+        } catch (_) {
+          if (typeof c.toBlob === 'function') {
+            c.toBlob((blob) => {
+              if (!blob) return;
+              blob.arrayBuffer().then((ab) => send(new Uint8Array(ab))).catch(() => {});
+            }, 'image/jpeg', 0.48);
+          }
+        }
       }
 
       function frameTick() {
-        if (!state.mqtt || !rtcHasVideo()) return;
+        if (!state.mqtt) return;
         const rear = $('cameraVideoRear');
         const front = $('cameraVideoFront');
         if (state.cameraRear && rear) framePublishOne('rear', rear);
@@ -1031,7 +1045,7 @@
 
       function frameStart() {
         if (state.frameTimer) return;
-        state.frameTimer = setInterval(frameTick, 450);
+        state.frameTimer = setInterval(frameTick, 350);
         frameTick();
       }
 
