@@ -263,9 +263,15 @@
       flex: 1 1 0;
       min-height: 0;
     }
-    .params > .tiles {
-      flex: 2 1 0;
+    .textpane > .tiles {
+      flex: 0 0 auto;
       min-height: 0;
+    }
+    .textpane > .kv,
+    .textpane > .mono-box {
+      flex: 1 1 0;
+      min-height: 0;
+      overflow: auto;
     }
     .readings {
       min-height: 0;
@@ -545,7 +551,6 @@
           <div class="gauge"><div class="gauge-head"><span>Lon</span><b id="lon">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barLon"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>Acc</span><b id="accuracy">—</b></div><div class="slider-track"><div class="slider-fill" id="barAccuracy"></div></div></div>
         </div>
-        <div class="tiles" id="overview"></div>
         <div class="cam-tools">
           <button type="button" class="btn hit" id="vibShort">震</button>
           <button type="button" class="btn hit" id="vibDouble">震×2</button>
@@ -555,7 +560,8 @@
       </section>
 
       <section class="panel textpane hit">
-        <h2>DEV</h2>
+        <h2>STATUS / DEV</h2>
+        <div class="tiles" id="overview"></div>
         <div class="kv">
           <span class="k">型號</span><span class="v" id="phoneModel">—</span>
           <span class="k">系統</span><span class="v" id="osLine">—</span>
