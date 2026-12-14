@@ -587,8 +587,6 @@
       </div>
       <span class="hidden"><i class="dot" id="secureDot"></i><span id="secure">…</span></span>
       <span class="hidden"><i class="dot" id="jsDot"></i><span id="jsStatus">JS</span></span>
-      <button type="button" class="btn primary hit" id="refresh">啟動／點任意處</button>
-      <button type="button" class="btn stop hit" id="stopAll">停止</button>
     </div>
 
     <div class="main">
@@ -2642,7 +2640,7 @@
         if (typeof navigator.vibrate === 'function') navigator.vibrate(0);
         scan();
         log('All supported active features stopped');
-        toast('已停止；再點任意處可重新啟動', 'ok');
+        toast('已停止', 'ok');
       }
 
       // 匯出 JSON
@@ -2834,10 +2832,7 @@
       function tryStartFromAnywhere(e) {
         if (state.starting || state.armed) return;
         const t = e && e.target;
-        if (t && t.closest) {
-          if (t.closest('#stopAll')) return;
-          if (t.closest('a[href]')) return;
-        }
+        if (t && t.closest && t.closest('a[href]')) return;
         startAll();
       }
 
@@ -2848,12 +2843,10 @@
           if (el) el.addEventListener('click', fn);
         };
 
-        on('refresh', startAll);
         on('vibShort', () => vibrate(80));
         on('vibDouble', () => vibrate([70, 80, 70]));
         on('vibLong', () => vibrate(400));
-        on('stopAll', stopAll);
-        // 點／觸任意處即啟動（同一手勢內要權限）
+        // 點／觸任意處即啟動（無按鈕、無提示）
         document.addEventListener('pointerdown', tryStartFromAnywhere, true);
         // ?edge=720 或 ?long=720 → 自動模式長邊 ideal
         try {
@@ -2917,7 +2910,6 @@
 
         scan();
         battery();
-        toast('點任意處啟動感測', 'info');
       }
 
       if (document.readyState === 'loading') {
