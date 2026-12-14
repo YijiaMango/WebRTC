@@ -521,9 +521,9 @@
         </div>
         <div class="cam-tools">
           <select class="hit" id="cameraResolution" aria-label="解析度">
-            <option value="auto" selected>直視滿版</option>
-            <option value="hd">HD 直</option>
-            <option value="fullhd">FHD 直</option>
+            <option value="auto" selected>直視 · 長邊512</option>
+            <option value="hd">HD 直 1280</option>
+            <option value="fullhd">FHD 直 1920</option>
             <option value="default">瀏覽器預設</option>
           </select>
         </div>
@@ -624,7 +624,8 @@
         filt: Object.create(null),
         deviceId: '',
         mqtt: null,
-        linkOn: false
+        linkOn: false,
+        longEdge: 512 // ?edge= / ?long= 可覆寫
       };
 
       // 陀螺儀／姿態 EMA；wrap360 處理 α 跨 0°
@@ -788,6 +789,21 @@
         };
       }
 
+      function parseLongEdge(raw) {
+        const n = parseInt(String(raw == null ? '' : raw).trim(), 10);
+        if (!Number.isFinite(n)) return null;
+        return Math.max(64, Math.min(4096, n));
+      }
+
+      function applyLongEdge(n) {
+        const edge = parseLongEdge(n);
+        if (edge == null) return state.longEdge;
+        state.longEdge = edge;
+        const opt = $('cameraResolution') && $('cameraResolution').querySelector('option[value="auto"]');
+        if (opt) opt.textContent = '直視 · 長邊' + edge;
+        return edge;
+      }
+
       function cameraSizeConstraints(mode) {
         const aspect = deviceAspectInfo();
         const aw = Math.max(1, aspect.width);
@@ -802,7 +818,7 @@
         if (mode === 'default') {
           return { aspectRatio: { ideal: aw / ah } };
         }
-        const longEdge = 1280;
+        const longEdge = state.longEdge || 512;
         return {
           width: { ideal: Math.max(1, Math.round(longEdge * (aw / ah))) },
           height: { ideal: longEdge },
@@ -882,6 +898,7 @@
             battery: d.battery || null,
             camera: cam,
             cameras: d.cameras || null,
+            longEdge: state.longEdge || 512,
             aspect,
             screen: {
               width: aspect.width,
@@ -1785,6 +1802,7 @@
           height: h || null,
           frameRate: settings.frameRate || null,
           label: track && track.label,
+          longEdge: state.longEdge || 512,
           aspect: ar
         };
       }
@@ -2509,6 +2527,15 @@
         on('vibLong', () => vibrate(400));
         on('batteryRefresh', () => battery(true));
         on('stopAll', stopAll);
+        // ?edge=720 或 ?long=720 → 自動模式長邊 ideal
+        try {
+          const q = new URLSearchParams(location.search);
+          const edgeQ = q.get('edge') || q.get('long') || q.get('longEdge');
+          if (edgeQ != null && String(edgeQ).trim() !== '') applyLongEdge(edgeQ);
+          else applyLongEdge(state.longEdge || 512);
+        } catch (_) {
+          applyLongEdge(512);
+        }
         ensureDeviceId();
         setLinkUi(false);
         const idEl = $('deviceId');
