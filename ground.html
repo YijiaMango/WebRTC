@@ -466,15 +466,17 @@
           // 連上後把目前在線設備補送一次
           Object.values(hub.devices || {}).forEach((d) => {
             if (!d || !d.online) return;
+            const raw = d.raw || {};
             forwardTd({
+              ...raw,
               v: 1,
               kind: 'device',
               deviceId: d.id,
               label: d.label,
               ts: Date.now(),
-              live: d.live || null,
-              data: d.data || null,
-              device: d.device || null
+              live: d.live || raw.live || null,
+              data: d.data || raw.data || null,
+              device: d.device || raw.device || null
             });
           });
         });
@@ -545,21 +547,33 @@
           const gone = msg.kind === 'bye' || msg.online === false;
           const dev = upsertDevice(msg, presence);
           if (!gone && !presence && dev) {
+            // 原包轉發 + 便捷扁平欄（TD 可直接吃）
             const aspect = pickAspect(dev) || pickAspect(msg) || null;
             const cam = (msg.data && msg.data.camera) || (dev.data && dev.data.camera) || null;
             const cams = (msg.data && msg.data.cameras) || (dev.data && dev.data.cameras) || null;
             const rear = cams && cams.environment;
             const front = cams && cams.user;
+            const o = (msg.data && msg.data.orientation) || (dev.data && dev.data.orientation) || {};
+            const oa = (msg.data && msg.data.orientationAbsolute) || {};
+            const mot = (msg.data && msg.data.motion) || {};
+            const ig = mot.includingGravity || {};
+            const rr = mot.rotationRate || {};
+            const gyro = (msg.data && msg.data.gyro) || {};
+            const gps = (msg.data && msg.data.gps) || {};
+            const mic = (msg.data && msg.data.microphone) || {};
+            const ptr = (msg.data && msg.data.pointer) || {};
+            const bat = (msg.data && msg.data.battery) || {};
+            const mag = (msg.data && msg.data.magnetometer) || {};
             forwardTd({
-              v: 1,
-              kind: 'device',
+              ...msg,
+              kind: msg.kind || 'device',
               topic,
               deviceId: msg.deviceId,
               label: dev.label || msg.label,
               ts: msg.ts || Date.now(),
-              live: msg.live || null,
-              data: msg.data || null,
-              device: msg.device || null,
+              live: msg.live || dev.live || null,
+              data: msg.data || dev.data || null,
+              device: msg.device || dev.device || null,
               aspect,
               camera: cam,
               cameras: cams,
@@ -574,7 +588,19 @@
               camFrontW: front && front.width != null ? front.width : null,
               camFrontH: front && front.height != null ? front.height : null,
               aspectLabel: aspect && aspect.label ? aspect.label : null,
-              orientation: 'portrait'
+              alpha: o.alpha, beta: o.beta, gamma: o.gamma,
+              absAlpha: oa.alpha, absBeta: oa.beta, absGamma: oa.gamma,
+              compass: o.compassHeading != null ? o.compassHeading : mag.heading,
+              ax: ig.x, ay: ig.y, az: ig.z,
+              gx: rr.alpha != null ? rr.alpha : gyro.x,
+              gy: rr.beta != null ? rr.beta : gyro.y,
+              gz: rr.gamma != null ? rr.gamma : gyro.z,
+              lat: gps.latitude, lon: gps.longitude, alt: gps.altitude,
+              gpsAcc: gps.accuracy, gpsSpeed: gps.speed, gpsHeading: gps.heading,
+              micRms: mic.rms,
+              ptrX: ptr.x, ptrY: ptr.y, ptrP: ptr.pressure,
+              batt: bat.level, charging: bat.charging === true ? 1 : (bat.charging === false ? 0 : null),
+              orientationLock: 'portrait'
             });
           }
         });

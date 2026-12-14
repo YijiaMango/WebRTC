@@ -965,7 +965,7 @@
         const d = state.data || {};
         const probe = state.deviceProbe || {};
         const aspect = deviceAspectInfo();
-        const cam = d.camera || null;
+        // 整包上報：TD 要拿得到頁上所有感測／裝置欄位
         return round1({
           v: 1,
           kind: 'telemetry',
@@ -973,15 +973,18 @@
           label: probe.model || probe.androidModel || probe.browser || state.deviceId,
           ts: Date.now(),
           device: {
-            model: probe.model || null,
-            os: probe.os || null,
-            osVersion: probe.osVersion || null,
-            browser: probe.browser || null,
+            ...(probe || {}),
             platform: navigator.platform || null,
+            language: navigator.language || null,
+            hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+            deviceMemory: navigator.deviceMemory ?? null,
+            maxTouchPoints: navigator.maxTouchPoints ?? null,
             screen: {
               width: aspect.width,
               height: aspect.height,
-              dpr: aspect.dpr
+              dpr: aspect.dpr,
+              label: aspect.label,
+              orientation: aspect.orientation
             },
             aspect
           },
@@ -991,22 +994,13 @@
             cameraFront: !!state.cameraFront,
             mic: !!state.mic,
             motion: !!state.motion,
-            gps: state.gps !== null
+            gps: state.gps !== null,
+            screen: !!state.screen,
+            link: !!state.linkOn,
+            armed: !!state.armed
           },
           data: {
-            orientation: d.orientation || null,
-            orientationAbsolute: d.orientationAbsolute || null,
-            motion: d.motion || null,
-            accel: d.accel || null,
-            gravity: d.gravity || null,
-            linearAccel: d.linearAccel || null,
-            gyro: d.gyro || null,
-            gps: d.gps || null,
-            microphone: d.microphone || null,
-            pointer: d.pointer || null,
-            battery: d.battery || null,
-            camera: cam,
-            cameras: d.cameras || null,
+            ...d,
             longEdge: state.longEdge || 512,
             aspect,
             screen: {
@@ -1015,7 +1009,9 @@
               dpr: aspect.dpr,
               label: aspect.label,
               orientation: aspect.orientation
-            }
+            },
+            camera: d.camera || null,
+            cameras: d.cameras || null
           }
         });
       }

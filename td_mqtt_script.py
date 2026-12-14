@@ -5,6 +5,12 @@
 - WebSocket Server  ws://127.0.0.1:9988  ← ground 轉發感測
 - HTTP Server       http://127.0.0.1:8000/ground.html?auto=1  ← Web Render 開這個
 
+輸出（同層 parent）:
+- sensor_in     每設備一列，完整 JSON
+- sensor_flat   每設備一列，所有葉值攤平（字串）
+- sensor_num    兩列：name / value，數值通道（接 DAT to CHOP）
+- storage       scriptOp.fetch('latest') / fetch('flat') / fetch('primary')
+
 Web Render URL:
   http://127.0.0.1:8000/ground.html?auto=1
 """
@@ -17,12 +23,31 @@ import hashlib
 import base64
 import os
 import urllib.request
+import copy
 
 WS_PORT = 9988
 HTTP_PORT = 8000
-TABLE_NAME = 'sensor_in'
+TABLE_IN = 'sensor_in'
+TABLE_FLAT = 'sensor_flat'
+TABLE_NUM = 'sensor_num'
 GROUND_URL = 'https://yijiamango.github.io/WebRTC/ground.html'
 MQTT_JS_URL = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js'
+
+# 優先抽出的數值欄（TD 常用）— 缺的會再補上攤平結果
+_NUM_PRIORITY = [
+	'alpha', 'beta', 'gamma',
+	'absAlpha', 'absBeta', 'absGamma',
+	'compass',
+	'ax', 'ay', 'az',
+	'gx', 'gy', 'gz',
+	'lat', 'lon', 'alt', 'gpsAcc', 'gpsSpeed', 'gpsHeading',
+	'micRms',
+	'ptrX', 'ptrY', 'ptrP',
+	'batt', 'charging',
+	'screenW', 'screenH',
+	'camW', 'camH', 'camRearW', 'camRearH', 'camFrontW', 'camFrontH',
+	'cameraRear', 'cameraFront',
+]
 
 _lock = threading.Lock()
 _latest = {}
@@ -50,30 +75,189 @@ def _set(status=None, stage=None, error=None):
 			_error = error
 
 
-def _table(scriptOp):
-	t = scriptOp.parent().op(TABLE_NAME)
+def _ensure_table(scriptOp, name):
+	t = scriptOp.parent().op(name)
 	if t is None:
-		t = scriptOp.parent().create(tableDAT, TABLE_NAME)
+		t = scriptOp.parent().create(tableDAT, name)
 	return t
 
 
-def _flush_table(scriptOp):
+def _is_num(v):
+	return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _flatten(obj, prefix='', out=None):
+	"""葉節點攤平：a.b.c → value（bool→0/1，其餘轉字串／數）"""
+	if out is None:
+		out = {}
+	if obj is None:
+		return out
+	if isinstance(obj, bool):
+		out[prefix or 'value'] = 1 if obj else 0
+		return out
+	if _is_num(obj):
+		out[prefix or 'value'] = float(obj)
+		return out
+	if isinstance(obj, str):
+		if prefix:
+			out[prefix] = obj
+		return out
+	if isinstance(obj, (list, tuple)):
+		for i, item in enumerate(obj):
+			key = '%s_%d' % (prefix, i) if prefix else str(i)
+			_flatten(item, key, out)
+		return out
+	if isinstance(obj, dict):
+		for k, v in obj.items():
+			key = str(k).replace(' ', '_')
+			nk = ('%s_%s' % (prefix, key)) if prefix else key
+			# 跳過巨大／非感測 blob
+			if key in ('ua', 'hints', 'media', 'permissions', 'gpu', 'webgpu', 'topic', 'raw'):
+				if isinstance(v, (dict, list)) and key != 'topic':
+					continue
+			_flatten(v, nk, out)
+		return out
+	out[prefix or 'value'] = str(obj)
+	return out
+
+
+def _pick_primary(rows):
+	"""選最新一包當 sensor_num 來源"""
+	if not rows:
+		return None, {}
+	best = None
+	best_ts = -1
+	for did, pack in rows:
+		ts = pack.get('ts') or 0
+		try:
+			ts = float(ts)
+		except Exception:
+			ts = 0
+		if ts >= best_ts:
+			best_ts = ts
+			best = (did, pack)
+	did, pack = best
+	flat = _flatten(pack)
+	# 便捷頂層數值覆蓋（ground 已攤平的欄優先）
+	for k in _NUM_PRIORITY:
+		if k in pack and pack[k] is not None:
+			if isinstance(pack[k], bool):
+				flat[k] = 1 if pack[k] else 0
+			elif _is_num(pack[k]):
+				flat[k] = float(pack[k])
+	# 巢狀常見路徑別名
+	aliases = {
+		'alpha': ['data_orientation_alpha', 'orientation_alpha'],
+		'beta': ['data_orientation_beta', 'orientation_beta'],
+		'gamma': ['data_orientation_gamma', 'orientation_gamma'],
+		'absAlpha': ['data_orientationAbsolute_alpha'],
+		'ax': ['data_motion_includingGravity_x', 'data_accel_x'],
+		'ay': ['data_motion_includingGravity_y', 'data_accel_y'],
+		'az': ['data_motion_includingGravity_z', 'data_accel_z'],
+		'gx': ['data_motion_rotationRate_alpha', 'data_gyro_x'],
+		'gy': ['data_motion_rotationRate_beta', 'data_gyro_y'],
+		'gz': ['data_motion_rotationRate_gamma', 'data_gyro_z'],
+		'lat': ['data_gps_latitude'],
+		'lon': ['data_gps_longitude'],
+		'alt': ['data_gps_altitude'],
+		'micRms': ['data_microphone_rms'],
+		'ptrX': ['data_pointer_x'],
+		'ptrY': ['data_pointer_y'],
+		'ptrP': ['data_pointer_pressure'],
+		'batt': ['data_battery_level'],
+		'compass': ['data_orientation_compassHeading', 'data_magnetometer_heading'],
+	}
+	for dst, srcs in aliases.items():
+		if dst in flat and flat[dst] is not None:
+			continue
+		for s in srcs:
+			if s in flat and flat[s] is not None:
+				flat[dst] = flat[s]
+				break
+	flat['deviceId'] = str(did)
+	flat['label'] = str(pack.get('label') or '')
+	flat['ts'] = best_ts
+	return did, flat
+
+
+def _flush_tables(scriptOp):
 	global _dirty
 	with _lock:
 		if not _dirty:
 			return
-		rows = [(k, dict(v)) for k, v in _latest.items()]
+		rows = [(k, copy.deepcopy(v)) for k, v in _latest.items()]
 		_dirty = False
-	t = _table(scriptOp)
-	t.clear()
-	t.appendRow(['deviceId', 'label', 'ts', 'json'])
+
+	# storage：給 expression / Script CHOP 用
+	try:
+		scriptOp.store('latest', {k: v for k, v in rows})
+		scriptOp.store('deviceIds', [k for k, _ in rows])
+	except Exception:
+		pass
+
+	# 1) 完整 JSON
+	tin = _ensure_table(scriptOp, TABLE_IN)
+	tin.clear()
+	tin.appendRow(['deviceId', 'label', 'ts', 'json'])
+	flat_rows = []
 	for did, pack in rows:
-		t.appendRow([
+		tin.appendRow([
 			did,
 			pack.get('label', ''),
 			str(pack.get('ts', '')),
 			json.dumps(pack, ensure_ascii=False)
 		])
+		f = _flatten(pack)
+		f['deviceId'] = str(did)
+		f['label'] = str(pack.get('label') or '')
+		f['ts'] = pack.get('ts', '')
+		flat_rows.append((did, f))
+
+	# 2) 攤平寬表（每設備一列）
+	keys = []
+	seen = set()
+	for pref in ('deviceId', 'label', 'ts') + tuple(_NUM_PRIORITY):
+		if pref not in seen:
+			keys.append(pref)
+			seen.add(pref)
+	for _, f in flat_rows:
+		for k in f.keys():
+			if k not in seen:
+				keys.append(k)
+				seen.add(k)
+	tflat = _ensure_table(scriptOp, TABLE_FLAT)
+	tflat.clear()
+	tflat.appendRow(keys)
+	for _, f in flat_rows:
+		tflat.appendRow([('' if f.get(k) is None else str(f.get(k))) for k in keys])
+
+	# 3) 主設備數值 name/value → DAT to CHOP（Channel per Row）
+	primary_id, primary_flat = _pick_primary(rows)
+	try:
+		scriptOp.store('primary', primary_id)
+		scriptOp.store('flat', primary_flat)
+	except Exception:
+		pass
+	tnum = _ensure_table(scriptOp, TABLE_NUM)
+	tnum.clear()
+	tnum.appendRow(['name', 'value'])
+	# 先優先欄，再其餘數值
+	emitted = set()
+	ordered = list(_NUM_PRIORITY) + [k for k in primary_flat.keys() if k not in _NUM_PRIORITY]
+	for k in ordered:
+		if k in emitted:
+			continue
+		v = primary_flat.get(k)
+		if v is None:
+			continue
+		if isinstance(v, bool):
+			v = 1 if v else 0
+		if _is_num(v):
+			tnum.appendRow([k, v])
+			emitted.add(k)
+		elif k in ('deviceId', 'label') and v != '':
+			# 非數也放字串列，CHOP 會略過或當 0；另存 storage
+			pass
 
 
 def _ingest(obj):
@@ -82,13 +266,30 @@ def _ingest(obj):
 		return
 	did = obj.get('deviceId')
 	if not did:
+		# ground 握手等無 deviceId：略過表，但可記 status
 		return
 	did = str(did)
 	with _lock:
 		if obj.get('kind') in ('device-offline', 'bye') or obj.get('online') is False:
 			_latest.pop(did, None)
 		else:
-			_latest[did] = obj
+			# 合併：保留舊巢狀，新包覆蓋（避免偶發缺欄把資料洗掉）
+			prev = _latest.get(did) or {}
+			merged = dict(prev)
+			merged.update(obj)
+			if isinstance(prev.get('data'), dict) and isinstance(obj.get('data'), dict):
+				d = dict(prev['data'])
+				d.update(obj['data'])
+				merged['data'] = d
+			if isinstance(prev.get('live'), dict) and isinstance(obj.get('live'), dict):
+				lv = dict(prev['live'])
+				lv.update(obj['live'])
+				merged['live'] = lv
+			if isinstance(prev.get('device'), dict) and isinstance(obj.get('device'), dict):
+				dv = dict(prev['device'])
+				dv.update(obj['device'])
+				merged['device'] = dv
+			_latest[did] = merged
 		_dirty = True
 
 
@@ -309,7 +510,6 @@ def _http_loop(srv):
 
 def _start_servers():
 	global _ws_server, _http_server, _accept_thread, _http_thread
-	# WS
 	if _ws_server is None:
 		_set('connecting', 'ws-bind', '')
 		try:
@@ -326,7 +526,6 @@ def _start_servers():
 			_set('stop', 'ws-bind', str(e))
 			print('[td] WS bind fail', e)
 			return
-	# HTTP
 	if _http_server is None:
 		_set(stage='http-bind')
 		try:
@@ -343,7 +542,6 @@ def _start_servers():
 			_set('stop', 'http-bind', str(e))
 			print('[td] HTTP bind fail', e)
 			return
-	# preload assets (may download)
 	try:
 		_set(stage='ground')
 		_load_ground_html()
@@ -388,17 +586,18 @@ def onPulse(par):
 
 def onCook(scriptOp):
 	_start_servers()
-	_flush_table(scriptOp)
+	_flush_tables(scriptOp)
 	with _lock:
 		st, stage, err, n, c = _status, _stage, _error, len(_latest), _clients
 	scriptOp.clear()
-	scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'webrender', 'error'])
+	scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'webrender', 'tables', 'error'])
 	scriptOp.appendRow([
 		st,
 		stage,
 		c,
 		n,
 		'http://127.0.0.1:%d/ground.html?auto=1' % HTTP_PORT,
+		'%s + %s + %s' % (TABLE_IN, TABLE_FLAT, TABLE_NUM),
 		err
 	])
 	return
