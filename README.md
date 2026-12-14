@@ -6,7 +6,7 @@
 |------|------|
 | 影音入口 | https://yijiamango.github.io/WebRTC/ |
 | 影音頻道 | https://yijiamango.github.io/WebRTC/321 |
-| SensorHub | https://yijiamango.github.io/WebRTC/sensor.html |
+| SensorHub | https://yijiamango.github.io/WebRTC/sensor.html?edge=512 |
 | Ground Hub | https://yijiamango.github.io/WebRTC/ground.html?auto=1 |
 
 頻道範圍：`321`–`370`
