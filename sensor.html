@@ -2503,35 +2503,151 @@
         if (state.data) state.data.torch = state.torchOn;
       }
 
+      function torchTracks() {
+        const out = [];
+        [state.cameraRear, state.camera, state.cameraFront].forEach((s) => {
+          if (!s || !s.getVideoTracks) return;
+          s.getVideoTracks().forEach((t) => {
+            if (t && t.readyState === 'live') out.push(t);
+          });
+        });
+        return out;
+      }
+
+      function trackHasTorch(track) {
+        try {
+          const caps = track.getCapabilities ? (track.getCapabilities() || {}) : {};
+          if (caps.torch) return true;
+        } catch (_) {}
+        try {
+          const s = track.getSettings ? (track.getSettings() || {}) : {};
+          if ('torch' in s) return true;
+        } catch (_) {}
+        return false;
+      }
+
+      async function applyTorchOnTrack(track, on) {
+        const attempts = [
+          { advanced: [{ torch: !!on }] },
+          { torch: !!on }
+        ];
+        let lastErr = null;
+        for (const c of attempts) {
+          try {
+            await track.applyConstraints(c);
+            try {
+              const st = track.getSettings ? (track.getSettings() || {}) : {};
+              if ('torch' in st && !!st.torch !== !!on) {
+                lastErr = new Error('torch 設定未生效');
+                continue;
+              }
+            } catch (_) {}
+            return true;
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        // ImageCapture fillLightMode（部分 Android）
+        if (typeof ImageCapture !== 'undefined') {
+          try {
+            const ic = new ImageCapture(track);
+            if (ic.getPhotoCapabilities) {
+              const pc = await ic.getPhotoCapabilities();
+              const modes = (pc && pc.fillLightMode) || [];
+              if (modes.includes('flash') || modes.includes('torch')) {
+                const mode = on ? (modes.includes('torch') ? 'torch' : 'flash') : 'off';
+                if (ic.setOptions) await ic.setOptions({ fillLightMode: mode });
+                else if (ic.takePhoto && on) {
+                  // 無法持續亮燈，至少證明有 flash
+                  throw new Error('僅支援拍照閃光，無常亮燈');
+                }
+                return true;
+              }
+            }
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        throw lastErr || new Error('不支援 torch');
+      }
+
+      // 超廣角常沒閃光燈 → 必要時切到有 torch 的後置主攝
+      async function ensureTorchCapableRear() {
+        const cur = state.cameraRear && state.cameraRear.getVideoTracks && state.cameraRear.getVideoTracks()[0];
+        if (cur && trackHasTorch(cur)) return cur;
+
+        let devices = [];
+        try {
+          devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+        } catch (_) {
+          return cur || null;
+        }
+        const scored = devices.map((d) => {
+          let score = facingMatchScore(d.label, 'environment');
+          if (isUltraWideLabel(d.label)) score -= 800;
+          if (isTeleLabel(d.label)) score -= 400;
+          if (/back|rear|environment|後|后/i.test(d.label || '')) score += 50;
+          return { d, score };
+        }).filter((x) => x.score >= 0).sort((a, b) => b.score - a.score);
+
+        const size = cameraSizeConstraints();
+        for (const { d } of scored) {
+          try {
+            const stream = await openByDeviceWide(d.deviceId, size, 1);
+            const track = stream.getVideoTracks()[0];
+            if (track && trackHasTorch(track)) {
+              mountCameraFacing(stream, 'environment');
+              log('Torch cam switched → ' + (d.label || d.deviceId));
+              return track;
+            }
+            stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+          } catch (_) {}
+        }
+        return cur || null;
+      }
+
       async function toggleTorch() {
-        const stream = state.cameraRear || state.camera;
-        if (!stream) {
-          toast('先啟動相機', 'err');
-          return;
-        }
-        const track = stream.getVideoTracks && stream.getVideoTracks()[0];
-        if (!track) {
-          toast('找不到後置鏡頭', 'err');
-          return;
-        }
-        let caps = {};
-        try { caps = track.getCapabilities ? (track.getCapabilities() || {}) : {}; } catch (_) {}
-        if (!caps.torch) {
-          toast('此裝置不支援燈光／閃光燈', 'err');
+        if (!state.cameraRear && !state.camera && !state.cameraFront) {
+          toast('先點畫面啟動相機', 'err');
           return;
         }
         const next = !state.torchOn;
-        try {
-          await track.applyConstraints({ advanced: [{ torch: next }] });
-          setTorchUi(next);
-          log('Torch ' + (next ? 'ON' : 'OFF'));
-          toast(next ? '燈光已開' : '燈光已關', 'ok');
-          uplink(true);
-        } catch (e) {
-          setTorchUi(false);
-          log('Torch error: ' + ((e && e.message) || e));
-          toast('燈光失敗：' + ((e && e.message) || '不支援'), 'err');
+        let lastErr = null;
+
+        // 開燈時若目前後置無 torch（常見於超廣角），改切主攝
+        if (next) {
+          try { await ensureTorchCapableRear(); } catch (e) { lastErr = e; }
         }
+
+        let tracks = torchTracks();
+        if (!tracks.length) {
+          toast('找不到可用鏡頭', 'err');
+          return;
+        }
+        const ranked = tracks.slice().sort((a, b) => (trackHasTorch(b) ? 1 : 0) - (trackHasTorch(a) ? 1 : 0));
+        for (const track of ranked) {
+          try {
+            try { track.enabled = true; } catch (_) {}
+            await applyTorchOnTrack(track, next);
+            setTorchUi(next);
+            log('Torch ' + (next ? 'ON' : 'OFF') + ' via ' + (track.label || track.id));
+            toast(next ? '燈光已開' : '燈光已關', 'ok');
+            uplink(true);
+            return;
+          } catch (e) {
+            lastErr = e;
+            log('Torch try fail: ' + ((e && e.message) || e));
+          }
+        }
+        setTorchUi(false);
+        const ua = navigator.userAgent || '';
+        const ios = /iPhone|iPad|iPod/i.test(ua);
+        toast(
+          ios
+            ? 'iOS Safari 不支援網頁燈光'
+            : ('燈光不支援：' + ((lastErr && lastErr.message) || '無 torch')),
+          'err'
+        );
       }
 
       // GPS 定位
