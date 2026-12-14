@@ -386,55 +386,19 @@
     .textpane #apiList {
       flex: 1 1 auto;
     }
-    .link-grid {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      gap: 3px 8px;
-      font-size: 10px;
+    .link-readout {
+      gap: 10px;
+    }
+    .link-readout .link-status {
+      display: inline-flex;
       align-items: center;
-      flex: 0 0 auto;
-    }
-    .link-grid label { color: var(--stage-500); }
-    .link-grid input, .link-grid .ro {
-      min-width: 0;
-      width: 100%;
-      background: #12100e;
-      color: var(--ink);
-      border: 1px solid var(--stage-700);
-      border-radius: 6px;
-      padding: 4px 6px;
-      font-size: 11px;
-      font-family: 'IBM Plex Mono', ui-monospace, monospace;
-    }
-    .link-grid .ro {
-      border-style: dashed;
-      color: var(--spot-300);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .link-actions {
-      display: flex;
-      flex-wrap: wrap;
       gap: 4px;
-      margin-top: 2px;
-    }
-    .link-hint {
-      margin: 0;
-      font-size: 9px;
-      line-height: 1.35;
-      color: var(--stage-500);
-      flex: 1 1 auto;
-      overflow: auto;
-      min-height: 0;
-    }
-    .link-hint code {
-      color: var(--spot-300);
-      font-family: 'IBM Plex Mono', ui-monospace, monospace;
-      font-size: 9px;
     }
     .link-status b.on { color: var(--spot); }
     .link-status b.off { color: var(--stage-500); }
+    #deviceId {
+      cursor: pointer;
+    }
     .touch-readout {
       display: flex;
       gap: 8px;
@@ -476,7 +440,7 @@
     @media (max-width: 420px) {
       .main { grid-template-columns: 1fr 1.1fr; }
       #apiList { grid-template-columns: auto minmax(0, 1fr); }
-      .touch-readout { display: none; }
+      .touch-readout:not(.link-readout) { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
@@ -497,6 +461,10 @@
         <div><span>type </span><b id="pointerType">—</b></div>
         <div><span>xy </span><b id="pointerXY">—</b></div>
         <div><span>p </span><b id="pressure">—</b></div>
+      </div>
+      <div class="touch-readout link-readout">
+        <div><span>iid </span><b id="deviceId" class="hit" title="">—</b></div>
+        <div class="link-status"><i class="dot" id="linkDot"></i><b id="linkState" class="off">OFF</b></div>
       </div>
       <span class="hidden"><i class="dot" id="secureDot"></i><span id="secure">…</span></span>
       <span class="hidden"><i class="dot" id="jsDot"></i><span id="jsStatus">JS</span></span>
@@ -561,7 +529,7 @@
       </section>
 
       <section class="panel textpane hit">
-        <h2>DEV <span class="sub link-status"><i class="dot" id="linkDot"></i> <b id="linkState" class="off">OFF</b></span></h2>
+        <h2>DEV</h2>
         <div class="kv">
           <span class="k">型號</span><span class="v" id="phoneModel">—</span>
           <span class="k">系統</span><span class="v" id="osLine">—</span>
@@ -575,18 +543,6 @@
         <div id="powerInfo" class="kv"></div>
         <div id="apiList" class="kv hit"></div>
         <div id="deviceInfo" class="mono-box hit"></div>
-        <div class="link-grid">
-          <label>設備 IID</label>
-          <div class="ro" id="deviceId">—</div>
-          <label>主題</label>
-          <div class="ro" id="linkTopic">—</div>
-        </div>
-        <div class="link-actions">
-          <button type="button" class="btn primary hit" id="linkConnect">連線上報</button>
-          <button type="button" class="btn stop hit" id="linkDisconnect">斷線</button>
-          <button type="button" class="btn hit" id="copyDeviceId">複製 IID</button>
-          <a class="btn hit" id="groundLink" href="./ground.html" target="_blank" rel="noopener">地端 HUB</a>
-        </div>
       </section>
     </div>
   </div>
@@ -730,16 +686,19 @@
 
       function setLinkUi(on) {
         state.linkOn = !!on;
+        const id = state.deviceId || ensureDeviceId();
         const dot = $('linkDot');
         const st = $('linkState');
+        const idEl = $('deviceId');
         if (dot) dot.className = 'dot' + (on ? ' on' : '');
         if (st) {
           st.textContent = on ? 'ON' : 'OFF';
           st.className = on ? 'on' : 'off';
         }
-        const id = state.deviceId || ensureDeviceId();
-        if ($('linkTopic')) $('linkTopic').textContent = topicDev(id);
-        if ($('groundLink')) $('groundLink').href = new URL('./ground.html', location.href).href;
+        if (idEl) {
+          idEl.textContent = id;
+          idEl.title = topicDev(id);
+        }
       }
 
       function slimPayload() {
@@ -2303,11 +2262,12 @@
         on('stopAll', stopAll);
         on('export', exportJSON);
         on('copy', () => copyText(JSON.stringify(state.data, null, 2), '已複製狀態 JSON'));
-        on('linkConnect', linkConnect);
-        on('linkDisconnect', () => linkDisconnect(false));
-        on('copyDeviceId', () => copyText(state.deviceId || ensureDeviceId(), '已複製 IID'));
         ensureDeviceId();
         setLinkUi(false);
+        const idEl = $('deviceId');
+        if (idEl) {
+          idEl.addEventListener('click', () => copyText(state.deviceId || ensureDeviceId(), '已複製 IID'));
+        }
         window.addEventListener('beforeunload', () => linkDisconnect(true));
 
         const pad = $('touchLayer') || document.body;
