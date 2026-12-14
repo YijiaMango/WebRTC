@@ -323,16 +323,6 @@
       overflow: visible;
       max-height: none;
     }
-    .textpane > .mono-box,
-    .textpane > #deviceInfo {
-      flex: 1 1 auto;
-      min-height: 0;
-      max-height: none;
-      height: auto;
-      overflow: auto;
-      overscroll-behavior: contain;
-      -webkit-overflow-scrolling: touch;
-    }
     /* 布林：一排 7；連續值：右欄 gauge+slider */
     .tiles {
       display: grid;
@@ -473,9 +463,14 @@
       flex: 0 1 auto;
       align-content: start;
     }
-    .kv .k { color: var(--stage-500); }
+    .kv .k {
+      color: var(--stage-500);
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
     .kv .v {
       text-align: right;
+      color: #fff;
       overflow: visible;
       white-space: normal;
       overflow-wrap: anywhere;
@@ -487,6 +482,16 @@
     .textpane > .kv {
       overflow: visible;
       align-content: start;
+      flex: 0 0 auto;
+    }
+    .textpane > .kv.hw {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: auto;
+      align-content: start;
+      border-top: 1px solid var(--stage-800);
+      padding-top: 4px;
+      margin-top: 2px;
     }
     #apiList {
       grid-template-columns: auto minmax(0, 1fr);
@@ -497,22 +502,7 @@
       touch-action: pan-y;
       gap: 1px 8px;
     }
-    #apiList .v.on { color: var(--spot); }
-    .mono-box,
-    #deviceInfo {
-      margin: 0;
-      padding: 4px;
-      border-radius: 6px;
-      border: 1px solid var(--stage-800);
-      background: rgba(18, 16, 14, 0.8);
-      font-family: 'IBM Plex Mono', ui-monospace, monospace;
-      font-size: 8px;
-      line-height: 1.35;
-      color: var(--stage-300);
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      word-break: break-word;
-    }
+    #apiList .v.on { color: #fff; }
     .link-readout {
       gap: 10px;
     }
@@ -667,7 +657,15 @@
           <span class="k">震動</span><span class="v" id="vibSupport">—</span>
           <span class="k">分享</span><span class="v" id="screenInfo2">—</span>
         </div>
-        <pre id="deviceInfo" class="mono-box hit"></pre>
+        <div class="kv hw hit" id="deviceInfo">
+          <span class="k">CPU</span><span class="v" id="hwCpu">—</span>
+          <span class="k">MEM</span><span class="v" id="hwMem">—</span>
+          <span class="k">Touch</span><span class="v" id="hwTouch">—</span>
+          <span class="k">GL</span><span class="v" id="hwGl">—</span>
+          <span class="k">GPU</span><span class="v" id="hwGpu">—</span>
+          <span class="k">Cam</span><span class="v" id="hwCam">—</span>
+          <span class="k">Mic</span><span class="v" id="hwMic">—</span>
+        </div>
         <div id="apiList" class="hidden"></div>
         <div id="powerInfo" class="hidden"></div>
       </section>
@@ -1525,17 +1523,19 @@
           const notice = $('secureNotice');
           if (notice) notice.classList.toggle('ok', !!isSec);
 
-          if ($('deviceInfo')) {
-            const cams = (media.video || []).map((d) => d.label).filter(Boolean);
-            const mics = (media.audio || []).map((d) => d.label).filter(Boolean);
-            $('deviceInfo').textContent = [
-              `CPU ${n.hardwareConcurrency ?? '—'}  MEM ${n.deviceMemory ?? '—'}GB  touch ${n.maxTouchPoints ?? 0}`,
-              `GL ${gpuLabel || '—'}`,
-              `GPU ${gpu2 ? [gpu2.vendor, gpu2.architecture, gpu2.device].filter(Boolean).join(' ') : '—'}`,
-              cams.length ? cams.map((l, i) => `cam${cams.length > 1 ? i + 1 : ''} ${l}`).join('\n') : 'cam —',
-              mics.length ? mics.map((l, i) => `mic${mics.length > 1 ? i + 1 : ''} ${l}`).join('\n') : 'mic —'
-            ].join('\n');
+          const cams = (media.video || []).map((d) => d.label).filter(Boolean);
+          const mics = (media.audio || []).map((d) => d.label).filter(Boolean);
+          if ($('hwCpu')) $('hwCpu').textContent = String(n.hardwareConcurrency ?? '—');
+          if ($('hwMem')) $('hwMem').textContent = (n.deviceMemory != null ? n.deviceMemory + 'GB' : '—');
+          if ($('hwTouch')) $('hwTouch').textContent = String(n.maxTouchPoints ?? 0);
+          if ($('hwGl')) $('hwGl').textContent = gpuLabel || '—';
+          if ($('hwGpu')) {
+            $('hwGpu').textContent = gpu2
+              ? [gpu2.vendor, gpu2.architecture, gpu2.device].filter(Boolean).join(' ') || '—'
+              : '—';
           }
+          if ($('hwCam')) $('hwCam').textContent = cams.length ? cams.join(' / ') : '—';
+          if ($('hwMic')) $('hwMic').textContent = mics.length ? mics.join(' / ') : '—';
 
           if ($('screenInfo')) {
             const ar = deviceAspectInfo();
