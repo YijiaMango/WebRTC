@@ -292,9 +292,30 @@
         return v == null || Number.isNaN(Number(v)) ? '—' : Number(v).toFixed(n);
       }
 
+      function removeDevice(id, reason) {
+        id = String(id || '');
+        if (!id || !hub.devices[id]) return;
+        delete hub.devices[id];
+        hub.order = hub.order.filter((x) => x !== id);
+        const el = document.querySelector(`#devices [data-id="${CSS.escape(id)}"]`);
+        if (el) el.remove();
+        forwardTd({
+          v: 1,
+          kind: 'device-offline',
+          deviceId: id,
+          reason: reason || 'gone',
+          ts: Date.now()
+        });
+        renderDevices();
+      }
+
       function upsertDevice(msg, fromPresence) {
         if (!msg || !msg.deviceId) return;
         const id = String(msg.deviceId);
+        if (msg.kind === 'bye' || msg.online === false) {
+          removeDevice(id, 'bye');
+          return null;
+        }
         const isNew = !hub.devices[id];
         const prev = hub.devices[id] || { id, firstSeen: Date.now() };
         if (isNew) hub.order.push(id);
@@ -303,7 +324,7 @@
           id,
           firstSeen: prev.firstSeen || Date.now(),
           label: msg.label || (msg.device && (msg.device.model || msg.device.browser)) || prev.label || id,
-          online: msg.kind === 'bye' || msg.online === false ? false : true,
+          online: true,
           lastSeen: Date.now(),
           lastKind: msg.kind || (fromPresence ? 'presence' : 'telemetry'),
           device: msg.device || prev.device || null,
@@ -311,7 +332,6 @@
           data: msg.data || prev.data || null,
           raw: msg
         };
-        if (msg.kind === 'bye') next.online = false;
         hub.devices[id] = next;
         renderDevices();
         return next;
@@ -319,14 +339,9 @@
 
       function prune() {
         const now = Date.now();
-        let changed = false;
         Object.values(hub.devices).forEach((d) => {
-          if (d.online && now - d.lastSeen > STALE_MS) {
-            d.online = false;
-            changed = true;
-          }
+          if (now - d.lastSeen > STALE_MS) removeDevice(d.id, 'stale');
         });
-        if (changed) renderDevices();
       }
 
       function cardHtml(d) {
@@ -467,27 +482,20 @@
           let msg = null;
           try { msg = JSON.parse(buf.toString()); } catch (_) { return; }
           if (!msg || typeof msg !== 'object') return;
-          // 舊版帶 room 的主題也吃；主要靠 payload.deviceId
           const presence = /\/presence\//.test(topic);
+          const gone = msg.kind === 'bye' || msg.online === false;
           const dev = upsertDevice(msg, presence);
-          if (msg.kind !== 'bye' && !presence) {
+          if (!gone && !presence && dev) {
             forwardTd({
               v: 1,
               kind: 'device',
               topic,
               deviceId: msg.deviceId,
-              label: (dev && dev.label) || msg.label,
+              label: dev.label || msg.label,
               ts: msg.ts || Date.now(),
               live: msg.live || null,
               data: msg.data || null,
               device: msg.device || null
-            });
-          } else if (msg.kind === 'bye' || msg.online === false) {
-            forwardTd({
-              v: 1,
-              kind: 'device-offline',
-              deviceId: msg.deviceId,
-              ts: Date.now()
             });
           }
         });
