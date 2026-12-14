@@ -761,6 +761,40 @@
         }
       }
 
+      function u8ToB64(buf) {
+        const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+        let s = '';
+        const step = 0x8000;
+        for (let i = 0; i < u8.length; i += step) {
+          s += String.fromCharCode.apply(null, u8.subarray(i, i + step));
+        }
+        return btoa(s);
+      }
+
+      function forwardFrame(raid, face, buf) {
+        if (!hub.td || hub.td.readyState !== WebSocket.OPEN) return;
+        const now = Date.now();
+        if (!hub._frameAt) hub._frameAt = Object.create(null);
+        // 限 ~4fps／鏡，減輕 TD 寫檔與 cook
+        if (hub._frameAt[face] && (now - hub._frameAt[face]) < 240) return;
+        hub._frameAt[face] = now;
+        let jpeg = '';
+        try {
+          jpeg = u8ToB64(buf);
+        } catch (_) {
+          return;
+        }
+        if (!jpeg) return;
+        forwardTd({
+          v: 1,
+          kind: 'frame',
+          raid: String(raid || ''),
+          face: face,
+          jpeg: jpeg,
+          ts: now
+        });
+      }
+
       function connectTd() {
         const url = ($('tdUrl').value || '').trim() || 'ws://127.0.0.1:9988';
         if ($('tdUrl') && !$('tdUrl').value) $('tdUrl').value = url;
@@ -860,16 +894,21 @@
         client.on('connect', () => {
           setDot('mqttDot', true);
           $('mqttState').textContent = 'MQTT ON';
-          // 只訂感測；畫面由 rear/front.html 自己訂 frame
           client.subscribe(`${TOPIC_ROOT}/dev/#`, { qos: 0 });
           client.subscribe(`${TOPIC_ROOT}/presence/#`, { qos: 0 });
+          // 幀轉 TD → 寫 jpg（Movie File In），不要用 Web Render 吃前後鏡
+          client.subscribe(`${TOPIC_ROOT}/frame/#`, { qos: 0 });
           if (!hub.td || hub.td.readyState !== WebSocket.OPEN) connectTd();
         });
         client.on('message', (topic, buf, packet) => {
           // broker retained 舊設備：一律不畫、不轉 TD（只吃即時包）
           if (packet && packet.retain) return;
-          // frame／rtc 略過（純 Hub）
-          if (/\/frame\//.test(topic) || /\/rtc\//.test(topic)) return;
+          const fm = String(topic || '').match(/\/frame\/([^/]+)\/(rear|front)$/);
+          if (fm) {
+            forwardFrame(fm[1], fm[2], buf);
+            return;
+          }
+          if (/\/rtc\//.test(topic)) return;
           let msg = null;
           try { msg = JSON.parse(buf.toString()); } catch (_) { return; }
           if (!msg || typeof msg !== 'object') return;

@@ -309,6 +309,10 @@ def _flush_tables(scriptOp):
 		scriptOp.store('deviceIds', [k for k, _ in rows])
 		scriptOp.store('primary', primary_id)
 		scriptOp.store('flat', smoothed)
+		with _lock:
+			fp = dict(_frame_paths)
+		scriptOp.store('frameRear', fp.get('rear', ''))
+		scriptOp.store('frameFront', fp.get('front', ''))
 	except Exception:
 		pass
 
@@ -325,10 +329,70 @@ def _flush_tables(scriptOp):
 		tnum.appendRow([k, v])
 
 
+def _frame_dir():
+	try:
+		return project.folder
+	except Exception:
+		pass
+	try:
+		if _script_path:
+			return os.path.dirname(str(_script_path).replace('/script', ''))
+	except Exception:
+		pass
+	return r'd:\MyMEGA\yijiacccsss@gmail.com\#WebPage\Innerpage_SaaS\APP\WebRTC'
+
+
+def _write_frame(obj):
+	"""ground 轉來的 JPEG → project/sensor_rear.jpg｜sensor_front.jpg（給 Movie File In）"""
+	face = str(obj.get('face') or '')
+	if face not in ('rear', 'front'):
+		return
+	b64 = obj.get('jpeg') or obj.get('b64')
+	if not b64 or not isinstance(b64, str):
+		return
+	try:
+		raw = base64.b64decode(b64)
+	except Exception:
+		return
+	if not raw:
+		return
+	folder = _frame_dir()
+	try:
+		os.makedirs(folder, exist_ok=True)
+	except Exception:
+		pass
+	path = os.path.join(folder, 'sensor_%s.jpg' % face)
+	tmp = path + '.tmp'
+	try:
+		with open(tmp, 'wb') as f:
+			f.write(raw)
+		try:
+			os.replace(tmp, path)
+		except Exception:
+			if os.path.isfile(path):
+				try:
+					os.remove(path)
+				except Exception:
+					pass
+			os.rename(tmp, path)
+	except Exception as e:
+		print('[td] frame write', face, e)
+		return
+	with _lock:
+		_frame_paths[face] = path
+
+
+_frame_paths = {}
+
+
 def _ingest(obj):
 	"""僅更新記憶體（可在 WS 背景執行緒呼叫）；寫表只在 onCook。"""
 	global _dirty
 	if not isinstance(obj, dict):
+		return
+	# 影像幀：寫檔即可，不進 sensor_num／設備表
+	if obj.get('kind') == 'frame':
+		_write_frame(obj)
 		return
 	did = obj.get('raid') or obj.get('deviceId')
 	if not did:
