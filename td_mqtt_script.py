@@ -217,25 +217,50 @@ def _close_sock():
 			pass
 
 
+def _tcp_connect():
+	# DNS / TCP 分開，避免卡死在 create_connection
+	_set(stage='dns')
+	infos = socket.getaddrinfo(HOST, PORT, 0, socket.SOCK_STREAM)
+	last = None
+	for fam, stype, proto, _canon, sockaddr in infos:
+		s = socket.socket(fam, stype, proto)
+		s.settimeout(6)
+		try:
+			_set(stage='tcp')
+			s.connect(sockaddr)
+			return s
+		except Exception as e:
+			last = e
+			try:
+				s.close()
+			except Exception:
+				pass
+	raise ConnectionError('tcp fail: %s (檢查 TD Preferences → Privacy 是否允許 Python 網路)' % last)
+
+
 def _run(_scriptOp_unused):
 	global _sock
 	client_id = 'td_' + hashlib.md5(os.urandom(8)).hexdigest()[:8]
 	try:
-		_set('connecting', 'tcp', '')
-		raw = socket.create_connection((HOST, PORT), timeout=10)
-		raw.settimeout(10)
+		_set('connecting', 'start', '')
+		raw = _tcp_connect()
+		raw.settimeout(8)
 		_set(stage='tls')
 		ctx = ssl.create_default_context()
 		try:
 			sock = ctx.wrap_socket(raw, server_hostname=HOST)
 		except Exception:
 			_set(stage='tls-insecure')
-			raw2 = socket.create_connection((HOST, PORT), timeout=10)
-			raw2.settimeout(10)
+			try:
+				raw.close()
+			except Exception:
+				pass
+			raw2 = _tcp_connect()
+			raw2.settimeout(8)
 			ctx2 = ssl._create_unverified_context()
 			sock = ctx2.wrap_socket(raw2, server_hostname=HOST)
 		_sock = sock
-		sock.settimeout(10)
+		sock.settimeout(8)
 		_set(stage='ws')
 		key = _ws_key()
 		req = (
