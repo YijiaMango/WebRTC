@@ -575,11 +575,6 @@
     <div class="topbar">
       <div class="brand"><span class="yijia">Yijia</span> <span class="product">SensorHub</span></div>
       <div class="ver">v.261214</div>
-      <div class="touch-readout">
-        <div><span>type </span><b id="pointerType">—</b></div>
-        <div><span>xy </span><b id="pointerXY">—</b></div>
-        <div><span>p </span><b id="pressure">—</b></div>
-      </div>
       <div class="touch-readout link-readout">
         <div><span>iid </span><b id="deviceId" class="hit" title="">—</b></div>
         <div class="link-status"><i class="dot" id="linkDot"></i><b id="linkState" class="off">OFF</b></div>
@@ -2362,9 +2357,6 @@
         const p = num(e.pressure);
         const w = Math.max(1, window.innerWidth || 1);
         const h = Math.max(1, window.innerHeight || 1);
-        if ($('pointerType')) $('pointerType').textContent = e.pointerType || '—';
-        if ($('pointerXY')) $('pointerXY').textContent = x + ',' + y;
-        if ($('pressure')) $('pressure').textContent = p == null ? '—' : fmt(p, 1);
         setSensor('ptrX', 'barPtrX', x, { min: 0, max: w, digits: 0 });
         setSensor('ptrY', 'barPtrY', y, { min: 0, max: h, digits: 0 });
         setSensor('ptrP', 'barPtrP', p == null ? 0 : p, { min: 0, max: 1, digits: 1 });
