@@ -1,10 +1,12 @@
 """
-貼進 Script DAT 的 callbacks（paho_mqtt_callbacks）
+貼進 Script DAT callbacks — 純 TD，不用 bat
 
-步驟:
-1. 貼上後讓 Script cook → status 應為 run，stage 為 listen:9988
-2. Web Render 開 https://yijiamango.github.io/WebRTC/ground.html?auto=1
-3. ground 顯示 TD ON，clients>=1，sensor_in 有資料
+自動:
+- WebSocket Server  ws://127.0.0.1:9988  ← ground 轉發感測
+- HTTP Server       http://127.0.0.1:8000/ground.html?auto=1  ← Web Render 開這個
+
+Web Render URL:
+  http://127.0.0.1:8000/ground.html?auto=1
 """
 
 import json
@@ -13,9 +15,13 @@ import struct
 import threading
 import hashlib
 import base64
+import os
+import urllib.request
 
-PORT = 9988
+WS_PORT = 9988
+HTTP_PORT = 8000
 TABLE_NAME = 'sensor_in'
+GROUND_URL = 'https://yijiamango.github.io/WebRTC/ground.html'
 
 _lock = threading.Lock()
 _latest = {}
@@ -24,8 +30,11 @@ _status = 'init'
 _stage = ''
 _error = ''
 _clients = 0
-_server = None
+_ws_server = None
+_http_server = None
 _accept_thread = None
+_http_thread = None
+_ground_html = None
 
 
 def _set(status=None, stage=None, error=None):
@@ -79,6 +88,34 @@ def _ingest(obj):
 		else:
 			_latest[did] = obj
 		_dirty = True
+
+
+def _load_ground_html():
+	global _ground_html
+	if _ground_html:
+		return _ground_html
+	# 優先專案目錄／常見本機路徑
+	cands = []
+	try:
+		cands.append(os.path.join(project.folder, 'ground.html'))
+	except Exception:
+		pass
+	cands.extend([
+		os.path.join(os.path.dirname(__file__), 'ground.html') if '__file__' in dir() else '',
+		r'd:\MyMEGA\yijiacccsss@gmail.com\#WebPage\Innerpage_SaaS\APP\WebRTC\ground.html',
+	])
+	for p in cands:
+		if p and os.path.isfile(p):
+			with open(p, 'rb') as f:
+				_ground_html = f.read()
+			print('[td] ground from file', p)
+			return _ground_html
+	# 下載 Pages 版
+	req = urllib.request.Request(GROUND_URL, headers={'User-Agent': 'TouchDesigner'})
+	with urllib.request.urlopen(req, timeout=12) as r:
+		_ground_html = r.read()
+	print('[td] ground fetched', GROUND_URL)
+	return _ground_html
 
 
 def _recv_exact(conn, n):
@@ -188,63 +225,149 @@ def _accept_loop(srv):
 		threading.Thread(target=_client_loop, args=(conn, addr), daemon=True).start()
 
 
-def _start_server():
-	"""主執行緒綁 port（避免 TD 背景 bind 卡死）"""
-	global _server, _accept_thread
-	if _server is not None:
-		return
-	_set('connecting', 'bind', '')
+def _http_handle(conn):
 	try:
-		srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-		srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-		srv.bind(('127.0.0.1', PORT))
-		srv.listen(8)
-		srv.settimeout(0.5)
-		_server = srv
-		_accept_thread = threading.Thread(target=_accept_loop, args=(srv,), daemon=True)
-		_accept_thread.start()
-		_set('run', 'listen:%d' % PORT, '')
-		print('[td-ws] listening ws://127.0.0.1:%d' % PORT)
+		conn.settimeout(10)
+		req = b''
+		while b'\r\n\r\n' not in req:
+			chunk = conn.recv(4096)
+			if not chunk:
+				return
+			req += chunk
+		line = req.split(b'\r\n', 1)[0].decode('latin1', 'ignore')
+		parts = line.split(' ')
+		path = parts[1] if len(parts) > 1 else '/'
+		if path.startswith('/ground') or path == '/' or path.startswith('/index'):
+			body = _load_ground_html()
+			hdr = (
+				'HTTP/1.1 200 OK\r\n'
+				'Content-Type: text/html; charset=utf-8\r\n'
+				'Cache-Control: no-store\r\n'
+				'Content-Length: %d\r\n'
+				'Connection: close\r\n'
+				'\r\n' % len(body)
+			).encode('ascii')
+			conn.sendall(hdr + body)
+		else:
+			msg = b'use /ground.html?auto=1'
+			hdr = (
+				'HTTP/1.1 404 Not Found\r\n'
+				'Content-Type: text/plain\r\n'
+				'Content-Length: %d\r\n'
+				'Connection: close\r\n'
+				'\r\n' % len(msg)
+			).encode('ascii')
+			conn.sendall(hdr + msg)
 	except Exception as e:
-		_server = None
-		_set('stop', 'bind', str(e))
-		print('[td-ws] bind fail', e)
-
-
-def _stop_server():
-	global _server, _accept_thread
-	s = _server
-	_server = None
-	if s:
+		print('[td-http]', e)
+	finally:
 		try:
-			s.close()
+			conn.close()
 		except Exception:
 			pass
+
+
+def _http_loop(srv):
+	while True:
+		try:
+			conn, _addr = srv.accept()
+		except socket.timeout:
+			continue
+		except OSError:
+			break
+		threading.Thread(target=_http_handle, args=(conn,), daemon=True).start()
+
+
+def _start_servers():
+	global _ws_server, _http_server, _accept_thread, _http_thread
+	# WS
+	if _ws_server is None:
+		_set('connecting', 'ws-bind', '')
+		try:
+			srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+			srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+			srv.bind(('127.0.0.1', WS_PORT))
+			srv.listen(8)
+			srv.settimeout(0.5)
+			_ws_server = srv
+			_accept_thread = threading.Thread(target=_accept_loop, args=(srv,), daemon=True)
+			_accept_thread.start()
+			print('[td] WS listen', WS_PORT)
+		except Exception as e:
+			_set('stop', 'ws-bind', str(e))
+			print('[td] WS bind fail', e)
+			return
+	# HTTP
+	if _http_server is None:
+		_set(stage='http-bind')
+		try:
+			hs = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+			hs.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+			hs.bind(('127.0.0.1', HTTP_PORT))
+			hs.listen(8)
+			hs.settimeout(0.5)
+			_http_server = hs
+			_http_thread = threading.Thread(target=_http_loop, args=(hs,), daemon=True)
+			_http_thread.start()
+			print('[td] HTTP listen', HTTP_PORT)
+		except Exception as e:
+			_set('stop', 'http-bind', str(e))
+			print('[td] HTTP bind fail', e)
+			return
+	# preload ground (may download)
+	try:
+		_set(stage='ground')
+		_load_ground_html()
+	except Exception as e:
+		_set(stage='ground-fail', error=str(e))
+		print('[td] ground load fail', e)
+	_set('run', 'ws:%d http:%d' % (WS_PORT, HTTP_PORT), '')
+
+
+def _stop_servers():
+	global _ws_server, _http_server, _accept_thread, _http_thread, _ground_html
+	for s in (_ws_server, _http_server):
+		if s:
+			try:
+				s.close()
+			except Exception:
+				pass
+	_ws_server = None
+	_http_server = None
 	_accept_thread = None
+	_http_thread = None
+	_ground_html = None
 	_set('stop', 'stopped', '')
 
 
 def onSetupParameters(scriptOp):
 	page = scriptOp.appendCustomPage('Sensor')
 	p = page.appendPulse('Restart')
-	p[0].label = 'Restart Server'
+	p[0].label = 'Restart Servers'
 	return
 
 
 def onPulse(par):
 	if par.name != 'Restart':
 		return
-	_stop_server()
-	_start_server()
+	_stop_servers()
+	_start_servers()
 	return
 
 
 def onCook(scriptOp):
-	_start_server()
+	_start_servers()
 	_flush_table(scriptOp)
 	with _lock:
 		st, stage, err, n, c = _status, _stage, _error, len(_latest), _clients
 	scriptOp.clear()
-	scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'error'])
-	scriptOp.appendRow([st, stage, c, n, err])
+	scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'webrender', 'error'])
+	scriptOp.appendRow([
+		st,
+		stage,
+		c,
+		n,
+		'http://127.0.0.1:%d/ground.html?auto=1' % HTTP_PORT,
+		err
+	])
 	return
