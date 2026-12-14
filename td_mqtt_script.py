@@ -1,9 +1,6 @@
 """
-Script DAT Callbacks — 整份貼進「script1_callbacks」
-零依賴，不必 pip install。
-
-手機 sensor.html 啟動後 → 同層 Table DAT「sensor_in」
-script1 狀態列會顯示 run + 設備數（綠燈自己看 Viewer）
+貼進 Script DAT 的 callbacks（例如 paho_mqtt_callbacks）。
+零 pip。背景執行緒只收 MQTT；寫 Table 一律在 onCook（主執行緒）。
 """
 
 import json
@@ -22,10 +19,24 @@ PORT = 8084
 PATH = '/mqtt'
 
 _thread = None
+_sock = None
 _lock = threading.Lock()
 _latest = {}
+_dirty = False
 _error = ''
 _status = 'init'
+_stage = ''
+
+
+def _set(status=None, stage=None, error=None):
+	global _status, _stage, _error
+	with _lock:
+		if status is not None:
+			_status = status
+		if stage is not None:
+			_stage = stage
+		if error is not None:
+			_error = error
 
 
 def _table(scriptOp):
@@ -35,10 +46,14 @@ def _table(scriptOp):
 	return t
 
 
-def _write_table(scriptOp):
-	t = _table(scriptOp)
+def _flush_table(scriptOp):
+	global _dirty
 	with _lock:
-		rows = list(_latest.items())
+		if not _dirty:
+			return
+		rows = [(k, dict(v)) for k, v in _latest.items()]
+		_dirty = False
+	t = _table(scriptOp)
 	t.clear()
 	t.appendRow(['deviceId', 'label', 'ts', 'json'])
 	for did, pack in rows:
@@ -50,7 +65,8 @@ def _write_table(scriptOp):
 		])
 
 
-def _apply_msg(scriptOp, topic, payload):
+def _apply_msg(topic, payload):
+	global _dirty
 	try:
 		data = json.loads(payload.decode('utf-8'))
 	except Exception:
@@ -68,10 +84,7 @@ def _apply_msg(scriptOp, topic, payload):
 			_latest[did] = prev
 		else:
 			_latest[did] = data
-	try:
-		_write_table(scriptOp)
-	except Exception:
-		pass
+		_dirty = True
 
 
 def _ws_key():
@@ -89,7 +102,6 @@ def _recv_exact(sock, n):
 
 
 def _ws_send(sock, data, opcode=0x2):
-	# binary frame, client must mask
 	mask = os.urandom(4)
 	ln = len(data)
 	hdr = bytes([0x80 | opcode])
@@ -118,7 +130,7 @@ def _ws_recv(sock):
 		payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
 	if opcode == 0x8:
 		raise ConnectionError('ws close')
-	if opcode == 0x9:  # ping → pong
+	if opcode == 0x9:
 		_ws_send(sock, payload, opcode=0xA)
 		return _ws_recv(sock)
 	return opcode, payload
@@ -131,9 +143,8 @@ def _mqtt_encode_str(s):
 
 
 def _mqtt_connect_packet(client_id):
-	# MQTT 3.1.1 CONNECT
 	payload = _mqtt_encode_str(client_id)
-	vh = b'\x00\x04MQTT\x04' + bytes([0x02]) + struct.pack('!H', 30)  # clean session, keepalive 30
+	vh = b'\x00\x04MQTT\x04' + bytes([0x02]) + struct.pack('!H', 30)
 	remaining = len(vh) + len(payload)
 	return bytes([0x10, remaining]) + vh + payload
 
@@ -148,10 +159,8 @@ def _mqtt_ping():
 
 
 def _parse_mqtt_publish(buf):
-	# returns list of (topic, payload) consuming one or more? handle one packet from start
 	if not buf or (buf[0] >> 4) != 3:
 		return None, buf
-	# remaining length
 	mul = 1
 	rl = 0
 	i = 1
@@ -170,24 +179,64 @@ def _parse_mqtt_publish(buf):
 	rest = buf[i + rl:]
 	tlen = struct.unpack('!H', body[0:2])[0]
 	topic = body[2:2 + tlen]
-	# qos 0 assumed from broker for our sub
 	qos = (buf[0] >> 1) & 0x03
 	pos = 2 + tlen
 	if qos:
 		pos += 2
-	payload = body[pos:]
-	return (topic, payload), rest
+	return (topic, body[pos:]), rest
 
 
-def _run(scriptOp):
-	global _error, _status
-	_status = 'connecting'
-	_error = ''
-	client_id = 'td_' + hashlib.md5(str(id(scriptOp)).encode()).hexdigest()[:8]
+def _consume_one(buf):
+	if not buf:
+		return buf
+	mul = 1
+	rl = 0
+	i = 1
+	while i < len(buf):
+		byte = buf[i]
+		i += 1
+		rl += (byte & 127) * mul
+		mul *= 128
+		if byte < 128:
+			break
+	else:
+		return buf
+	if i + rl > len(buf):
+		return buf
+	return buf[i + rl:]
+
+
+def _close_sock():
+	global _sock
+	s = _sock
+	_sock = None
+	if s:
+		try:
+			s.close()
+		except Exception:
+			pass
+
+
+def _run(_scriptOp_unused):
+	global _sock
+	client_id = 'td_' + hashlib.md5(os.urandom(8)).hexdigest()[:8]
 	try:
-		raw = socket.create_connection((HOST, PORT), timeout=12)
+		_set('connecting', 'tcp', '')
+		raw = socket.create_connection((HOST, PORT), timeout=10)
+		raw.settimeout(10)
+		_set(stage='tls')
 		ctx = ssl.create_default_context()
-		sock = ctx.wrap_socket(raw, server_hostname=HOST)
+		try:
+			sock = ctx.wrap_socket(raw, server_hostname=HOST)
+		except Exception:
+			_set(stage='tls-insecure')
+			raw2 = socket.create_connection((HOST, PORT), timeout=10)
+			raw2.settimeout(10)
+			ctx2 = ssl._create_unverified_context()
+			sock = ctx2.wrap_socket(raw2, server_hostname=HOST)
+		_sock = sock
+		sock.settimeout(10)
+		_set(stage='ws')
 		key = _ws_key()
 		req = (
 			f'GET {PATH} HTTP/1.1\r\n'
@@ -200,73 +249,61 @@ def _run(scriptOp):
 			'\r\n'
 		).encode('ascii')
 		sock.sendall(req)
-		# read HTTP response headers
 		hdr = b''
 		while b'\r\n\r\n' not in hdr:
-			hdr += sock.recv(1)
+			chunk = sock.recv(4096)
+			if not chunk:
+				raise ConnectionError('ws header closed')
+			hdr += chunk
 		if b'101' not in hdr.split(b'\r\n', 1)[0]:
-			raise ConnectionError('ws handshake fail: ' + hdr[:80].decode('latin1', 'ignore'))
+			raise ConnectionError('ws fail: ' + hdr[:100].decode('latin1', 'ignore'))
+		_set(stage='mqtt-connect')
 		_ws_send(sock, _mqtt_connect_packet(client_id))
-		# CONNACK
-		op, payload = _ws_recv(sock)
+		_op, payload = _ws_recv(sock)
 		if not payload or payload[0] != 0x20:
-			raise ConnectionError('bad CONNACK')
+			raise ConnectionError('bad CONNACK ' + (payload[:8].hex() if payload else ''))
+		_set(stage='mqtt-sub')
 		_ws_send(sock, _mqtt_subscribe_packet(TOPIC))
-		_status = 'run'
-		print('[sensor] MQTT OK (stdlib) →', TOPIC.decode())
+		_set('run', 'ok', '')
+		print('[sensor] MQTT OK →', TOPIC.decode())
 		buf = b''
-		sock.settimeout(25.0)
+		sock.settimeout(20.0)
 		while True:
 			try:
-				op, chunk = _ws_recv(sock)
+				_op, chunk = _ws_recv(sock)
 			except socket.timeout:
 				_ws_send(sock, _mqtt_ping())
 				continue
-			if op != 0x2 and op != 0x1:
+			if _op not in (0x1, 0x2):
 				continue
 			buf += chunk
-			while True:
-				# skip non-publish / handle pingresp etc
-				if not buf:
-					break
+			while buf:
 				ptype = buf[0] >> 4
 				if ptype == 3:
-					parsed, buf = _parse_mqtt_publish(buf)
+					parsed, buf2 = _parse_mqtt_publish(buf)
 					if not parsed:
 						break
-					topic, payload = parsed
-					_apply_msg(scriptOp, topic, payload)
+					buf = buf2
+					_apply_msg(parsed[0], parsed[1])
 				else:
-					# consume one mqtt control packet
-					mul = 1
-					rl = 0
-					i = 1
-					ok = True
-					while i < len(buf):
-						byte = buf[i]
-						i += 1
-						rl += (byte & 127) * mul
-						mul *= 128
-						if byte < 128:
-							break
-					else:
-						ok = False
-					if not ok or i + rl > len(buf):
+					nb = _consume_one(buf)
+					if nb is buf:
 						break
-					buf = buf[i + rl:]
+					buf = nb
 	except Exception as e:
-		_status = 'stop'
-		_error = str(e)
-		print('[sensor] error', e)
+		_set('stop', _stage, str(e))
+		print('[sensor] error@', _stage, e)
+	finally:
+		_close_sock()
 
 
 def _ensure_thread(scriptOp):
 	global _thread
 	if _thread and _thread.is_alive():
 		return
+	_set('connecting', 'start', '')
 	_thread = threading.Thread(target=_run, args=(scriptOp,), daemon=True)
 	_thread.start()
-	print('[sensor] started →', TABLE_NAME)
 
 
 def onSetupParameters(scriptOp):
@@ -280,6 +317,7 @@ def onPulse(par):
 	global _thread
 	if par.name != 'Restart':
 		return
+	_close_sock()
 	_thread = None
 	_ensure_thread(par.owner)
 	return
@@ -287,10 +325,13 @@ def onPulse(par):
 
 def onCook(scriptOp):
 	_ensure_thread(scriptOp)
+	_flush_table(scriptOp)
 	with _lock:
 		n = len(_latest)
+		st = _status
+		stage = _stage
+		err = _error
 	scriptOp.clear()
-	scriptOp.appendRow(['status', 'devices', 'error'])
-	alive = 1 if (_thread and _thread.is_alive() and _status == 'run') else 0
-	scriptOp.appendRow(['run' if alive else _status, n, _error])
+	scriptOp.appendRow(['status', 'stage', 'devices', 'error'])
+	scriptOp.appendRow([st, stage, n, err])
 	return
