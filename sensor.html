@@ -1532,7 +1532,6 @@
               `CPU ${n.hardwareConcurrency ?? '—'}  MEM ${n.deviceMemory ?? '—'}GB  touch ${n.maxTouchPoints ?? 0}`,
               `GL ${gpuLabel || '—'}`,
               `GPU ${gpu2 ? [gpu2.vendor, gpu2.architecture, gpu2.device].filter(Boolean).join(' ') : '—'}`,
-              `VP ${window.innerWidth}×${window.innerHeight}  SCR ${screen.width}×${screen.height}  DPR ${window.devicePixelRatio}`,
               cams.length ? cams.map((l, i) => `cam${cams.length > 1 ? i + 1 : ''} ${l}`).join('\n') : 'cam —',
               mics.length ? mics.map((l, i) => `mic${mics.length > 1 ? i + 1 : ''} ${l}`).join('\n') : 'mic —'
             ].join('\n');
