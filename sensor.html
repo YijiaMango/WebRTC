@@ -242,16 +242,22 @@
     .readings {
       flex: 1 1 auto;
       min-height: 0;
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      grid-auto-rows: minmax(0, 1fr);
+      display: flex;
+      flex-wrap: wrap;
+      align-content: stretch;
       gap: 3px;
       overflow: hidden;
     }
+    .readings > .gauge {
+      flex: 1 1 calc(33.333% - 3px);
+      min-width: calc(33.333% - 3px);
+      min-height: 0;
+    }
     .readings.cols3 {
-      grid-template-columns: 1fr 1fr 1fr;
       flex: 0 0 auto;
-      grid-auto-rows: auto;
+    }
+    .readings.cols3 > .gauge {
+      flex: 1 1 calc(33.333% - 3px);
     }
     .gauge {
       min-height: 0;
