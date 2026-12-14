@@ -198,6 +198,7 @@
       min-height: 0;
       justify-content: flex-start;
       gap: 4px;
+      overflow: hidden; /* 框不溢出面板 */
     }
     .params {
       grid-column: 3;
@@ -226,46 +227,42 @@
       min-height: 0;
       height: auto;
       display: grid;
+      /* 前後兩框始終左右顯示 */
       grid-template-columns: 1fr 1fr;
       gap: 4px;
-      /* 禁止把格子拉高，否則會出現黑邊 */
       align-items: start;
       justify-items: stretch;
       border-radius: 8px;
-      overflow: visible;
+      overflow: hidden;
       background: transparent;
-    }
-    .previewbox:not(.dual) {
-      grid-template-columns: 1fr;
-    }
-    .previewbox:not(.dual) > .cam-slot:has(> video.hidden) {
-      display: none;
     }
     .previewbox > .cam-slot {
       position: relative;
       min-width: 0;
       width: 100%;
-      height: fit-content;
-      line-height: 0;
+      /* 框本身鎖比例，沒畫面也始終在 */
+      aspect-ratio: var(--cam-ar, 3 / 4);
+      height: auto;
       border-radius: 8px;
       overflow: hidden;
-      background: transparent;
+      background: #0a0908;
       border: 1px solid var(--stage-800);
       align-self: start;
+      box-sizing: border-box;
     }
     .previewbox > .cam-slot > video {
-      /* 高度跟鏡頭畫面走，不裁、不留黑邊 */
+      position: absolute;
+      inset: 0;
       width: 100%;
-      height: auto;
-      aspect-ratio: var(--cam-ar, 3 / 4);
+      height: 100%;
       object-fit: fill;
       object-position: center;
       display: block;
-      vertical-align: top;
-      background: transparent;
+      background: #0a0908;
     }
     .previewbox > .cam-slot > video.hidden {
-      display: none !important;
+      visibility: hidden;
+      pointer-events: none;
     }
     .previewbox > .cam-slot > .cameraTag {
       position: absolute;
@@ -619,7 +616,7 @@
     <div class="main">
       <section class="panel cam">
         <h2>CAM <span class="sub" id="cameraInfo">—</span></h2>
-        <div class="previewbox" id="previewBox">
+        <div class="previewbox dual" id="previewBox">
           <div class="cam-slot" data-facing="rear">
             <span class="cameraTag">後</span>
             <video id="cameraVideoRear" autoplay playsinline webkit-playsinline muted class="hidden"></video>
@@ -2095,8 +2092,8 @@
         const hasRear = !!(state.cameraRear || rear);
         const hasFront = !!(state.cameraFront || front);
         const box = $('previewBox') || document.querySelector('.previewbox');
-        // 前後都有 → 左右跨欄雙畫面
-        if (box) box.classList.toggle('dual', hasRear && hasFront);
+        // 兩框始終顯示
+        if (box) box.classList.add('dual');
         syncUnifiedCamAspect();
         // 相容：主 camera = 後優先
         state.data.camera = rear || front || null;
