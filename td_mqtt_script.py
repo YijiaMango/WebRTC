@@ -1,6 +1,7 @@
 """
 貼進 Script DAT 的 callbacks（例如 paho_mqtt_callbacks）。
 零 pip。背景執行緒只收 MQTT；寫 Table 一律在 onCook（主執行緒）。
+DNS 若被 TD 卡住，改走 HTTPS DoH 解析。
 """
 
 import json
@@ -11,6 +12,8 @@ import threading
 import hashlib
 import base64
 import os
+import urllib.request
+import concurrent.futures
 
 TOPIC = b'yijia/sensorhub/#'
 TABLE_NAME = 'sensor_in'
@@ -217,10 +220,36 @@ def _close_sock():
 			pass
 
 
-def _tcp_connect():
-	# DNS / TCP 分開，避免卡死在 create_connection
+def _resolve_host():
+	# 1) 系統 DNS（限時）  2) 失敗改 Cloudflare DoH（HTTPS，TD 通常放行）
 	_set(stage='dns')
-	infos = socket.getaddrinfo(HOST, PORT, 0, socket.SOCK_STREAM)
+	try:
+		with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+			fut = ex.submit(socket.getaddrinfo, HOST, PORT, 0, socket.SOCK_STREAM)
+			return fut.result(timeout=4)
+	except Exception as e1:
+		_set(stage='dns-doh')
+		try:
+			url = 'https://cloudflare-dns.com/dns-query?name=%s&type=A' % HOST
+			req = urllib.request.Request(url, headers={'accept': 'application/dns-json'})
+			with urllib.request.urlopen(req, timeout=6) as resp:
+				data = json.loads(resp.read().decode('utf-8'))
+			ips = [a['data'] for a in data.get('Answer', []) if a.get('type') == 1]
+			if not ips:
+				raise ConnectionError('DoH 無 A 記錄')
+			# 組成 getaddrinfo 類似結構
+			out = []
+			for ip in ips:
+				out.append((socket.AF_INET, socket.SOCK_STREAM, 0, '', (ip, PORT)))
+			return out
+		except Exception as e2:
+			raise ConnectionError(
+				'dns fail: %s | doh: %s | 請開 Preferences→Privacy 允許 Python 網路' % (e1, e2)
+			)
+
+
+def _tcp_connect():
+	infos = _resolve_host()
 	last = None
 	for fam, stype, proto, _canon, sockaddr in infos:
 		s = socket.socket(fam, stype, proto)
@@ -235,7 +264,7 @@ def _tcp_connect():
 				s.close()
 			except Exception:
 				pass
-	raise ConnectionError('tcp fail: %s (檢查 TD Preferences → Privacy 是否允許 Python 網路)' % last)
+	raise ConnectionError('tcp fail: %s' % last)
 
 
 def _run(_scriptOp_unused):
