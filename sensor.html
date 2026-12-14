@@ -268,20 +268,25 @@
       position: absolute;
       top: 6px;
       left: 6px;
-      z-index: 3;
-    }
-    .cameraTag {
-      position: absolute;
-      top: 6px;
-      left: 6px;
-      background: rgba(18, 16, 14, 0.75);
-      padding: 2px 6px;
+      z-index: 5;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 18px;
+      padding: 0 6px;
+      box-sizing: border-box;
       border-radius: 5px;
-      font-size: 8px;
+      border: 1px solid rgba(232, 200, 120, 0.4);
+      background: rgba(18, 16, 14, 0.88);
       color: var(--spot);
-      font-family: 'IBM Plex Mono', ui-monospace, monospace;
-      letter-spacing: 0.08em;
-      z-index: 3;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: inherit;
+      letter-spacing: 0;
+      line-height: 1;
+      pointer-events: none;
+      user-select: none;
     }
     .cam-tools {
       display: flex;
@@ -618,12 +623,12 @@
         <h2>CAM <span class="sub" id="cameraInfo">—</span></h2>
         <div class="previewbox dual" id="previewBox">
           <div class="cam-slot" data-facing="rear">
-            <span class="cameraTag">後</span>
             <video id="cameraVideoRear" autoplay playsinline webkit-playsinline muted class="hidden"></video>
+            <span class="cameraTag">後</span>
           </div>
           <div class="cam-slot" data-facing="front">
-            <span class="cameraTag">前</span>
             <video id="cameraVideoFront" autoplay playsinline webkit-playsinline muted class="hidden"></video>
+            <span class="cameraTag">前</span>
           </div>
         </div>
       </section>
