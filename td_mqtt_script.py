@@ -381,9 +381,17 @@ _ground_path = None
 
 
 def _load_ground_html(force=False):
-	"""本機 ground.html 依 mtime 熱重載，避免 TD 卡舊畫面（沒有 REAR/FRONT）。"""
+	"""本機 GroundHub 依 mtime 熱重載（優先 261214_GroundHub.html）。"""
 	global _ground_html, _ground_mtime, _ground_path
-	for p in _local_cands('ground.html'):
+	names = (
+		'261214_GroundHub.html',
+		'GroundHub.html',
+		'ground.html',
+	)
+	cands = []
+	for name in names:
+		cands.extend(_local_cands(name))
+	for p in cands:
 		if not os.path.isfile(p):
 			continue
 		try:
