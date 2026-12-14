@@ -346,16 +346,6 @@
     .params > #motionGauges {
       flex: 3 1 0;
     }
-    .params > #absGauges[hidden] {
-      display: none !important;
-      flex: 0 0 0;
-      height: 0;
-      min-height: 0;
-      overflow: hidden;
-      margin: 0;
-      padding: 0;
-      border: 0;
-    }
     .panel.textpane {
       overflow: hidden;
       justify-content: flex-start;
@@ -679,11 +669,6 @@
           <div class="gauge"><div class="gauge-head"><span>陀螺X</span><b id="gyroA">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroA"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>陀螺Y</span><b id="gyroB">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroB"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>陀螺Z</span><b id="gyroC">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroC"></div></div></div>
-        </div>
-        <div class="readings cols3" id="absGauges" hidden>
-          <div class="gauge"><div class="gauge-head"><span>真偏航</span><b id="absAlpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAbsAlpha"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>真俯仰</span><b id="absBeta">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAbsBeta"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>真橫滾</span><b id="absGamma">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAbsGamma"></div></div></div>
         </div>
         <div class="gauge">
           <div class="gauge-head"><span>羅盤角</span><b id="compass">—</b></div>
@@ -1707,29 +1692,30 @@
         packet();
       }
 
+      function hasAbsOrient() {
+        return !!(state.data && (state.data.orientationAbsolute || state.data.absOrient));
+      }
+
       function applyEuler(eul, abs) {
         if (!eul) return;
-        const a = filtGyro('alpha', eul.alpha, { wrap360: true });
-        const b = filtGyro('beta', eul.beta);
-        const g = filtGyro('gamma', eul.gamma);
-        setSensor('alpha', 'barAlpha', a, { min: 0, max: 360 });
-        setSensor('beta', 'barBeta', b, { min: -180, max: 180, bipolar: true });
-        setSensor('gamma', 'barGamma', g, { min: -90, max: 90, bipolar: true });
         if (abs) {
           const aa = filtGyro('absAlpha', eul.alpha, { wrap360: true });
           const ab = filtGyro('absBeta', eul.beta);
           const ag = filtGyro('absGamma', eul.gamma);
-          setSensor('absAlpha', 'barAbsAlpha', aa, { min: 0, max: 360 });
-          setSensor('absBeta', 'barAbsBeta', ab, { min: -180, max: 180, bipolar: true });
-          setSensor('absGamma', 'barAbsGamma', ag, { min: -90, max: 90, bipolar: true });
+          state.data.absOrient = round1({
+            alpha: aa, beta: ab, gamma: ag,
+            filteredAlpha: aa, filteredBeta: ab, filteredGamma: ag
+          });
+          state.data.orientationAbsolute = round1({ alpha: aa, beta: ab, gamma: ag, absolute: true });
+          paintOrientUi(eul.alpha, eul.beta, eul.gamma, true);
+        } else {
+          const a = filtGyro('alpha', eul.alpha, { wrap360: true });
+          const b = filtGyro('beta', eul.beta);
+          const g = filtGyro('gamma', eul.gamma);
+          state.data.relOrient = round1({ alpha: a, beta: b, gamma: g });
+          state.data.orientation = round1({ alpha: a, beta: b, gamma: g, absolute: false });
+          if (!hasAbsOrient()) paintOrientUi(eul.alpha, eul.beta, eul.gamma, false);
         }
-        state.data.orientation = round1({
-          alpha: a,
-          beta: b,
-          gamma: g,
-          absolute: !!abs
-        });
-        syncAbsGaugesVisibility();
       }
 
       function startGenericSensors() {
@@ -1786,19 +1772,11 @@
         open('RelativeOrientationSensor', window.RelativeOrientationSensor, (s) => {
           const eul = quatToEuler(s.quaternion || [0, 0, 0, 1]);
           applyEuler(eul, false);
-          state.data.relOrient = round1(eul);
           markMotionSample();
         });
         open('AbsoluteOrientationSensor', window.AbsoluteOrientationSensor, (s) => {
           const eul = quatToEuler(s.quaternion || [0, 0, 0, 1]);
-          const aa = filtGyro('absAlpha', eul.alpha, { wrap360: true });
-          const ab = filtGyro('absBeta', eul.beta);
-          const ag = filtGyro('absGamma', eul.gamma);
-          setSensor('absAlpha', 'barAbsAlpha', aa, { min: 0, max: 360 });
-          setSensor('absBeta', 'barAbsBeta', ab, { min: -180, max: 180, bipolar: true });
-          setSensor('absGamma', 'barAbsGamma', ag, { min: -90, max: 90, bipolar: true });
-          state.data.absOrient = round1({ ...eul, filteredAlpha: aa, filteredBeta: ab, filteredGamma: ag });
-          syncAbsGaugesVisibility();
+          applyEuler(eul, true);
           markMotionSample();
         });
         open('Magnetometer', window.Magnetometer, (s) => {
@@ -2075,43 +2053,14 @@
         return v == null || Number.isNaN(Number(v)) ? null : Number(v);
       }
 
-      function angDiffDeg(a, b) {
-        const x = num(a);
-        const y = num(b);
-        if (x == null || y == null) return null;
-        let d = Math.abs(x - y) % 360;
-        if (d > 180) d = 360 - d;
-        return d;
-      }
-
-      // 相對／絕對姿態接近就不佔 UI；分岔才顯示真偏航列（資料仍上報）
-      const ABS_SHOW_DEG = 12;
-      function syncAbsGaugesVisibility() {
-        const row = $('absGauges');
-        if (!row) return;
-        const o = state.data && state.data.orientation;
-        const oa = (state.data && (state.data.orientationAbsolute || state.data.absOrient)) || null;
-        const absA = oa && (oa.filteredAlpha != null ? oa.filteredAlpha : oa.alpha);
-        const absB = oa && (oa.filteredBeta != null ? oa.filteredBeta : oa.beta);
-        const absG = oa && (oa.filteredGamma != null ? oa.filteredGamma : oa.gamma);
-        const da = o ? angDiffDeg(o.alpha, absA) : null;
-        const db = o ? angDiffDeg(o.beta, absB) : null;
-        const dg = o ? angDiffDeg(o.gamma, absG) : null;
-        const haveAbs = absA != null || absB != null || absG != null;
-        const diverge = haveAbs && (
-          (da != null && da > ABS_SHOW_DEG)
-          || (db != null && db > ABS_SHOW_DEG)
-          || (dg != null && dg > ABS_SHOW_DEG)
-        );
-        row.hidden = !diverge;
-        if (state.data) {
-          state.data.orientDiff = round1({
-            alpha: da,
-            beta: db,
-            gamma: dg,
-            showAbs: diverge
-          });
-        }
+      // UI 只顯示一組姿態：有絕對（對地）優先，否則相對
+      function paintOrientUi(alpha, beta, gamma, fromAbs) {
+        const fa = alpha != null ? filtGyro(fromAbs ? 'uiAbsA' : 'uiRelA', alpha, { wrap360: true }) : null;
+        const fb = beta != null ? filtGyro(fromAbs ? 'uiAbsB' : 'uiRelB', beta) : null;
+        const fg = gamma != null ? filtGyro(fromAbs ? 'uiAbsG' : 'uiRelG', gamma) : null;
+        if (fa != null) setSensor('alpha', 'barAlpha', fa, { min: 0, max: 360 });
+        if (fb != null) setSensor('beta', 'barBeta', fb, { min: -180, max: 180, bipolar: true });
+        if (fg != null) setSensor('gamma', 'barGamma', fg, { min: -90, max: 90, bipolar: true });
       }
 
       function setBar(barId, value, { min = 0, max = 1, bipolar = false } = {}) {
@@ -2169,19 +2118,24 @@
         const fa = alpha != null ? filtGyro('alpha', alpha, { wrap360: true }) : null;
         const fb = beta != null ? filtGyro('beta', beta) : null;
         const fg = gamma != null ? filtGyro('gamma', gamma) : null;
-        if (fa != null) setSensor('alpha', 'barAlpha', fa, { min: 0, max: 360 });
-        if (fb != null) setSensor('beta', 'barBeta', fb, { min: -180, max: 180, bipolar: true });
-        if (fg != null) setSensor('gamma', 'barGamma', fg, { min: -90, max: 90, bipolar: true });
         if (heading != null) setSensor('compass', 'barCompass', heading, { min: 0, max: 360, suffix: '°' });
         state.data.orientation = round1({
           alpha: fa,
           beta: fb,
           gamma: fg,
-          absolute: e.absolute,
+          absolute: !!e.absolute,
           compassHeading: heading,
           filter: GYRO_FILTER
         });
-        syncAbsGaugesVisibility();
+        // 有絕對來源時 UI 留給 orientAbs／AbsoluteOrientation；此事件若本身 absolute 也直接畫
+        if (e.absolute) {
+          state.data.orientationAbsolute = round1({
+            alpha: fa, beta: fb, gamma: fg, absolute: true, filter: GYRO_FILTER
+          });
+          paintOrientUi(alpha, beta, gamma, true);
+        } else if (!hasAbsOrient()) {
+          paintOrientUi(alpha, beta, gamma, false);
+        }
         markMotionSample();
       }
 
@@ -2197,9 +2151,6 @@
         const fa = alpha != null ? filtGyro('absAlpha', alpha, { wrap360: true }) : null;
         const fb = beta != null ? filtGyro('absBeta', beta) : null;
         const fg = gamma != null ? filtGyro('absGamma', gamma) : null;
-        if (fa != null) setSensor('absAlpha', 'barAbsAlpha', fa, { min: 0, max: 360 });
-        if (fb != null) setSensor('absBeta', 'barAbsBeta', fb, { min: -180, max: 180, bipolar: true });
-        if (fg != null) setSensor('absGamma', 'barAbsGamma', fg, { min: -90, max: 90, bipolar: true });
         if (e.absolute && fa != null && state.data.orientation?.compassHeading == null) {
           setSensor('compass', 'barCompass', fa, { min: 0, max: 360, suffix: '°' });
         }
@@ -2210,7 +2161,7 @@
           absolute: e.absolute,
           filter: GYRO_FILTER
         });
-        syncAbsGaugesVisibility();
+        paintOrientUi(alpha, beta, gamma, true);
         markMotionSample();
       }
 
@@ -2333,7 +2284,7 @@
         state.motion = false;
         resetGyroFilter();
         $('motionHz').textContent = '—';
-        ['alpha', 'beta', 'gamma', 'ax', 'ay', 'az', 'compass', 'absAlpha', 'absBeta', 'absGamma', 'gyroA', 'gyroB', 'gyroC'].forEach((id) => {
+        ['alpha', 'beta', 'gamma', 'ax', 'ay', 'az', 'compass', 'gyroA', 'gyroB', 'gyroC'].forEach((id) => {
           if ($(id)) $(id).textContent = '—';
         });
         setBar('barAlpha', null, { min: 0, max: 360 });
@@ -2343,13 +2294,9 @@
         setBar('barAy', null, { min: -20, max: 20, bipolar: true });
         setBar('barAz', null, { min: -20, max: 20, bipolar: true });
         setBar('barCompass', null, { min: 0, max: 360 });
-        setBar('barAbsAlpha', null, { min: 0, max: 360 });
-        setBar('barAbsBeta', null, { min: -180, max: 180, bipolar: true });
-        setBar('barAbsGamma', null, { min: -90, max: 90, bipolar: true });
         setBar('barGyroA', null, { min: -10, max: 10, bipolar: true });
         setBar('barGyroB', null, { min: -10, max: 10, bipolar: true });
         setBar('barGyroC', null, { min: -10, max: 10, bipolar: true });
-        if ($('absGauges')) $('absGauges').hidden = true;
         scan();
         if (write) {
           log('Motion stopped');
