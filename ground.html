@@ -309,6 +309,7 @@
         mqtt: null,
         td: null,
         devices: Object.create(null),
+        order: [], // 首次出現順序鎖定，之後不重排
         fwdCount: 0,
         fwdWindow: 0,
         listening: false
@@ -341,10 +342,13 @@
       function upsertDevice(msg, fromPresence) {
         if (!msg || !msg.deviceId) return;
         const id = String(msg.deviceId);
+        const isNew = !hub.devices[id];
         const prev = hub.devices[id] || { id, firstSeen: Date.now() };
+        if (isNew) hub.order.push(id);
         const next = {
           ...prev,
           id,
+          firstSeen: prev.firstSeen || Date.now(),
           label: msg.label || (msg.device && (msg.device.model || msg.device.browser)) || prev.label || id,
           online: msg.kind === 'bye' || msg.online === false ? false : true,
           lastSeen: Date.now(),
@@ -372,11 +376,30 @@
         if (changed) renderDevices();
       }
 
+      function cardHtml(d) {
+        const o = d.data && d.data.orientation;
+        const g = d.data && d.data.gyro;
+        const gps = d.data && d.data.gps;
+        const bat = d.data && d.data.battery;
+        const live = d.live || {};
+        return `<div class="card-head">
+            <strong>${d.id}</strong>
+            <span class="badge${d.online ? '' : ' off'}">${d.online ? 'LIVE' : 'OFF'}</span>
+          </div>
+          <div class="meta">${d.label || '—'}</div>
+          <div class="kv">
+            <span class="k">cam/mic/imu</span><span class="v">${live.camera ? 'CAM' : '—'} ${live.mic ? 'MIC' : '—'} ${live.motion ? 'IMU' : '—'}</span>
+            <span class="k">α β γ</span><span class="v">${fmt(o && o.alpha)} ${fmt(o && o.beta)} ${fmt(o && o.gamma)}</span>
+            <span class="k">gyro</span><span class="v">${fmt(g && g.x)} ${fmt(g && g.y)} ${fmt(g && g.z)}</span>
+            <span class="k">gps</span><span class="v">${gps && gps.latitude != null ? fmt(gps.latitude, 5) + ',' + fmt(gps.longitude, 5) : '—'}</span>
+            <span class="k">batt</span><span class="v">${bat && bat.level != null ? Math.round(bat.level * 100) + '%' : '—'}</span>
+            <span class="k">age</span><span class="v">${Math.max(0, Math.round((Date.now() - d.lastSeen) / 100) / 10)}s</span>
+          </div>`;
+      }
+
       function renderDevices() {
-        const list = Object.values(hub.devices).sort((a, b) => {
-          if (a.online !== b.online) return a.online ? -1 : 1;
-          return b.lastSeen - a.lastSeen;
-        });
+        // 固定 hub.order 首次出現順序，上線/離線/更新都不重排
+        const list = hub.order.map((id) => hub.devices[id]).filter(Boolean);
         const online = list.filter((d) => d.online).length;
         $('nOnline').textContent = String(online);
         $('nKnown').textContent = String(list.length);
@@ -387,28 +410,20 @@
           root.innerHTML = '<div class="empty" id="empty">尚未有設備。手機開 SensorHub 按啟動，IID 會自動出現。</div>';
           return;
         }
-        root.innerHTML = list.map((d) => {
-          const o = d.data && d.data.orientation;
-          const g = d.data && d.data.gyro;
-          const gps = d.data && d.data.gps;
-          const bat = d.data && d.data.battery;
-          const live = d.live || {};
-          return `<article class="card${d.online ? '' : ' offline'}" data-id="${d.id}">
-            <div class="card-head">
-              <strong>${d.id}</strong>
-              <span class="badge${d.online ? '' : ' off'}">${d.online ? 'LIVE' : 'OFF'}</span>
-            </div>
-            <div class="meta">${d.label || '—'}</div>
-            <div class="kv">
-              <span class="k">cam/mic/imu</span><span class="v">${live.camera ? 'CAM' : '—'} ${live.mic ? 'MIC' : '—'} ${live.motion ? 'IMU' : '—'}</span>
-              <span class="k">α β γ</span><span class="v">${fmt(o && o.alpha)} ${fmt(o && o.beta)} ${fmt(o && o.gamma)}</span>
-              <span class="k">gyro</span><span class="v">${fmt(g && g.x)} ${fmt(g && g.y)} ${fmt(g && g.z)}</span>
-              <span class="k">gps</span><span class="v">${gps && gps.latitude != null ? fmt(gps.latitude, 5) + ',' + fmt(gps.longitude, 5) : '—'}</span>
-              <span class="k">batt</span><span class="v">${bat && bat.level != null ? Math.round(bat.level * 100) + '%' : '—'}</span>
-              <span class="k">age</span><span class="v">${Math.max(0, Math.round((Date.now() - d.lastSeen) / 100) / 10)}s</span>
-            </div>
-          </article>`;
-        }).join('');
+        const empty = $('empty');
+        if (empty) empty.remove();
+
+        list.forEach((d) => {
+          let el = root.querySelector(`[data-id="${CSS.escape(d.id)}"]`);
+          if (!el) {
+            el = document.createElement('article');
+            el.className = 'card';
+            el.dataset.id = d.id;
+            root.appendChild(el);
+          }
+          el.classList.toggle('offline', !d.online);
+          el.innerHTML = cardHtml(d);
+        });
       }
 
       function forwardTd(obj) {
@@ -461,11 +476,14 @@
         hub.mqtt = null;
         try { if (hub.td) hub.td.close(); } catch (_) {}
         hub.td = null;
+        hub.devices = Object.create(null);
+        hub.order = [];
         setDot('mqttDot', false);
         setDot('tdDot', false);
         $('mqttState').textContent = 'MQTT OFF';
         $('tdState').textContent = 'TD OFF';
         $('devSub').textContent = '已停止';
+        renderDevices();
       }
 
       function listen() {
