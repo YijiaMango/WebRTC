@@ -22,6 +22,7 @@ WS_PORT = 9988
 HTTP_PORT = 8000
 TABLE_NAME = 'sensor_in'
 GROUND_URL = 'https://yijiamango.github.io/WebRTC/ground.html'
+MQTT_JS_URL = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js'
 
 _lock = threading.Lock()
 _latest = {}
@@ -35,6 +36,7 @@ _http_server = None
 _accept_thread = None
 _http_thread = None
 _ground_html = None
+_mqtt_js = None
 
 
 def _set(status=None, stage=None, error=None):
@@ -90,32 +92,53 @@ def _ingest(obj):
 		_dirty = True
 
 
+def _local_cands(name):
+	cands = []
+	try:
+		cands.append(os.path.join(project.folder, name))
+	except Exception:
+		pass
+	try:
+		if '__file__' in dir():
+			cands.append(os.path.join(os.path.dirname(__file__), name))
+	except Exception:
+		pass
+	cands.append(r'd:\MyMEGA\yijiacccsss@gmail.com\#WebPage\Innerpage_SaaS\APP\WebRTC\%s' % name)
+	return [p for p in cands if p]
+
+
 def _load_ground_html():
 	global _ground_html
 	if _ground_html:
 		return _ground_html
-	# 優先專案目錄／常見本機路徑
-	cands = []
-	try:
-		cands.append(os.path.join(project.folder, 'ground.html'))
-	except Exception:
-		pass
-	cands.extend([
-		os.path.join(os.path.dirname(__file__), 'ground.html') if '__file__' in dir() else '',
-		r'd:\MyMEGA\yijiacccsss@gmail.com\#WebPage\Innerpage_SaaS\APP\WebRTC\ground.html',
-	])
-	for p in cands:
-		if p and os.path.isfile(p):
+	for p in _local_cands('ground.html'):
+		if os.path.isfile(p):
 			with open(p, 'rb') as f:
 				_ground_html = f.read()
 			print('[td] ground from file', p)
 			return _ground_html
-	# 下載 Pages 版
 	req = urllib.request.Request(GROUND_URL, headers={'User-Agent': 'TouchDesigner'})
 	with urllib.request.urlopen(req, timeout=12) as r:
 		_ground_html = r.read()
 	print('[td] ground fetched', GROUND_URL)
 	return _ground_html
+
+
+def _load_mqtt_js():
+	global _mqtt_js
+	if _mqtt_js:
+		return _mqtt_js
+	for p in _local_cands('mqtt.min.js'):
+		if os.path.isfile(p):
+			with open(p, 'rb') as f:
+				_mqtt_js = f.read()
+			print('[td] mqtt.js from file', p)
+			return _mqtt_js
+	req = urllib.request.Request(MQTT_JS_URL, headers={'User-Agent': 'TouchDesigner'})
+	with urllib.request.urlopen(req, timeout=20) as r:
+		_mqtt_js = r.read()
+	print('[td] mqtt.js fetched', MQTT_JS_URL)
+	return _mqtt_js
 
 
 def _recv_exact(conn, n):
@@ -237,17 +260,13 @@ def _http_handle(conn):
 		line = req.split(b'\r\n', 1)[0].decode('latin1', 'ignore')
 		parts = line.split(' ')
 		path = parts[1] if len(parts) > 1 else '/'
-		if path.startswith('/ground') or path == '/' or path.startswith('/index'):
+		path = path.split('?', 1)[0]
+		if path.startswith('/mqtt') and path.endswith('.js'):
+			body = _load_mqtt_js()
+			ctype = 'application/javascript; charset=utf-8'
+		elif path.startswith('/ground') or path == '/' or path.startswith('/index'):
 			body = _load_ground_html()
-			hdr = (
-				'HTTP/1.1 200 OK\r\n'
-				'Content-Type: text/html; charset=utf-8\r\n'
-				'Cache-Control: no-store\r\n'
-				'Content-Length: %d\r\n'
-				'Connection: close\r\n'
-				'\r\n' % len(body)
-			).encode('ascii')
-			conn.sendall(hdr + body)
+			ctype = 'text/html; charset=utf-8'
 		else:
 			msg = b'use /ground.html?auto=1'
 			hdr = (
@@ -258,6 +277,16 @@ def _http_handle(conn):
 				'\r\n' % len(msg)
 			).encode('ascii')
 			conn.sendall(hdr + msg)
+			return
+		hdr = (
+			'HTTP/1.1 200 OK\r\n'
+			'Content-Type: %s\r\n'
+			'Cache-Control: no-store\r\n'
+			'Content-Length: %d\r\n'
+			'Connection: close\r\n'
+			'\r\n' % (ctype, len(body))
+		).encode('ascii')
+		conn.sendall(hdr + body)
 	except Exception as e:
 		print('[td-http]', e)
 	finally:
@@ -314,18 +343,19 @@ def _start_servers():
 			_set('stop', 'http-bind', str(e))
 			print('[td] HTTP bind fail', e)
 			return
-	# preload ground (may download)
+	# preload assets (may download)
 	try:
 		_set(stage='ground')
 		_load_ground_html()
+		_load_mqtt_js()
 	except Exception as e:
 		_set(stage='ground-fail', error=str(e))
-		print('[td] ground load fail', e)
+		print('[td] asset load fail', e)
 	_set('run', 'ws:%d http:%d' % (WS_PORT, HTTP_PORT), '')
 
 
 def _stop_servers():
-	global _ws_server, _http_server, _accept_thread, _http_thread, _ground_html
+	global _ws_server, _http_server, _accept_thread, _http_thread, _ground_html, _mqtt_js
 	for s in (_ws_server, _http_server):
 		if s:
 			try:
@@ -337,6 +367,7 @@ def _stop_servers():
 	_accept_thread = None
 	_http_thread = None
 	_ground_html = None
+	_mqtt_js = None
 	_set('stop', 'stopped', '')
 
 

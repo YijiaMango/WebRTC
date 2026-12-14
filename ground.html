@@ -263,7 +263,20 @@
     </div>
   </div>
 
-  <script src="https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js"></script>
+  <script>
+    (function () {
+      var local = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+      var s = document.createElement('script');
+      s.src = local ? '/mqtt.min.js' : 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js';
+      s.onerror = function () {
+        if (!local) return;
+        var f = document.createElement('script');
+        f.src = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js';
+        document.head.appendChild(f);
+      };
+      document.head.appendChild(s);
+    })();
+  </script>
   <script>
     (() => {
       const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
@@ -490,10 +503,15 @@
       function listen() {
         if (typeof mqtt === 'undefined' || !mqtt.connect) {
           $('mqttState').textContent = 'MQTT lib missing';
+          // 仍先連 TD，Web Render 至少 clients≥1
+          hub.listening = true;
+          connectTd();
           return;
         }
-        stopAll();
+        try { if (hub.mqtt) hub.mqtt.end(true); } catch (_) {}
+        hub.mqtt = null;
         hub.listening = true;
+        connectTd(); // 不等 MQTT，立刻握手 TD
         $('mqttState').textContent = 'MQTT …';
         setDot('mqttDot', false, true);
         const client = mqtt.connect(MQTT_URL, {
@@ -509,7 +527,7 @@
           setDot('mqttDot', true);
           $('mqttState').textContent = 'MQTT ON';
           client.subscribe(sub, { qos: 0 });
-          connectTd();
+          if (!hub.td || hub.td.readyState !== WebSocket.OPEN) connectTd();
         });
         client.on('message', (topic, buf) => {
           let msg = null;
@@ -583,7 +601,11 @@
           $('nRate').textContent = String(hub.fwdWindow);
           hub.fwdWindow = 0;
         }, 1000);
-        if (wantAuto(q)) listenWhenReady();
+        if (wantAuto(q)) {
+          hub.listening = true;
+          connectTd();
+          listenWhenReady();
+        }
       }
 
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
