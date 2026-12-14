@@ -518,11 +518,9 @@
     .kv .v {
       text-align: right;
       color: #fff;
-      overflow: visible;
-      /* ( ) 內容換行顯示，不截斷 */
-      white-space: pre-line;
-      overflow-wrap: anywhere;
-      word-break: break-word;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       font-variant-numeric: tabular-nums;
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
       line-height: 1.25;
@@ -1710,13 +1708,13 @@
           const gpu2 = await webgpuInfo();
           const conn = safeCheck(() => n.connection || n.mozConnection || n.webkitConnection, null);
 
-          $('platform').textContent = breakParens(platform + (hints && hints.architecture ? ` · ${hints.architecture}` : ''));
-          $('browser').textContent = breakParens(browserName(ua));
+          $('platform').textContent = platform + (hints && hints.architecture ? ` · ${hints.architecture}` : '');
+          $('browser').textContent = browserName(ua);
           $('network').textContent = n.onLine
             ? ('Online' + (conn?.effectiveType ? ` · ${conn.effectiveType}` : '') + (conn?.type ? ` · ${conn.type}` : ''))
             : 'Offline';
-          $('phoneModel').textContent = breakParens(model || (apple ? apple.label : '—'));
-          $('osLine').textContent = breakParens(`${osName}${osVer ? ' ' + osVer : ''}`);
+          $('phoneModel').textContent = model || (apple ? apple.label : '—');
+          $('osLine').textContent = `${osName}${osVer ? ' ' + osVer : ''}`;
           $('secure').textContent = isSec
             ? (window.top !== window ? 'Secure · iframe' : 'Secure context')
             : '非安全環境（相機／GPS／感測器會失敗）';
@@ -1729,16 +1727,14 @@
           if ($('hwCpu')) $('hwCpu').textContent = String(n.hardwareConcurrency ?? '—');
           if ($('hwMem')) $('hwMem').textContent = (n.deviceMemory != null ? n.deviceMemory + 'GB' : '—');
           if ($('hwTouch')) $('hwTouch').textContent = String(n.maxTouchPoints ?? 0);
-          if ($('hwGl')) $('hwGl').textContent = breakGl(gpuLabel || '—');
+          if ($('hwGl')) $('hwGl').textContent = gpuLabel || '—';
           if ($('hwGpu')) {
-            $('hwGpu').textContent = breakGl(
-              gpu2
-                ? [gpu2.vendor, gpu2.architecture, gpu2.device].filter(Boolean).join(' ') || '—'
-                : '—'
-            );
+            $('hwGpu').textContent = gpu2
+              ? [gpu2.vendor, gpu2.architecture, gpu2.device].filter(Boolean).join(' ') || '—'
+              : '—';
           }
-          if ($('hwCam')) $('hwCam').textContent = cams.length ? breakParens(cams.join(' / ')) : '—';
-          if ($('hwMic')) $('hwMic').textContent = mics.length ? breakParens(mics.join(' / ')) : '—';
+          if ($('hwCam')) $('hwCam').textContent = cams.length ? cams.join(' / ') : '—';
+          if ($('hwMic')) $('hwMic').textContent = mics.length ? mics.join(' / ') : '—';
 
           if ($('screenInfo')) {
             const ar = deviceAspectInfo();

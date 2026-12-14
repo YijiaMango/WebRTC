@@ -218,10 +218,9 @@
     .kv .v {
       text-align: right;
       color: var(--stage-300);
-      overflow: visible;
-      white-space: pre-line;
-      overflow-wrap: anywhere;
-      word-break: break-word;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       line-height: 1.25;
     }
     .empty {
@@ -414,7 +413,7 @@
             <strong>${d.id}</strong>
             <span class="badge${d.online ? '' : ' off'}">${d.online ? 'LIVE' : 'OFF'}</span>
           </div>
-          <div class="meta">${breakParens(d.label || '—')}</div>
+          <div class="meta">${d.label || '—'}</div>
           <div class="kv">
             <span class="k">cam/mic/imu</span><span class="v">${camLive} ${live.mic ? 'MIC' : '—'} ${live.motion ? 'IMU' : '—'}</span>
             <span class="k">size</span><span class="v">${sizeText}</span>
