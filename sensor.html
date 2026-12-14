@@ -265,13 +265,47 @@
     }
     .textpane > .tiles {
       flex: 0 0 auto;
-      min-height: 0;
     }
-    .textpane > .kv,
+    .textpane > .kv {
+      flex: 0 0 auto;
+    }
     .textpane > .mono-box {
-      flex: 1 1 0;
-      min-height: 0;
+      flex: 1 1 auto;
+      min-height: 3.5em;
+      max-height: none;
       overflow: auto;
+    }
+    .tiles.bool-tiles {
+      grid-template-columns: repeat(4, 1fr);
+      flex: 1 1 auto;
+      overflow: auto;
+      align-content: start;
+    }
+    .tile.bool {
+      padding: 4px 3px;
+      gap: 3px;
+    }
+    .tile.bool small {
+      font-size: 7px;
+      line-height: 1.15;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tile .box {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      margin: 0 auto;
+      border: 1px solid var(--stage-500);
+      border-radius: 2px;
+      background: transparent;
+      box-sizing: border-box;
+    }
+    .tile .box.on {
+      border-color: var(--spot);
+      background: var(--spot);
+      box-shadow: inset 0 0 0 1px rgba(18, 16, 14, 0.35);
     }
     .readings {
       min-height: 0;
@@ -424,12 +458,10 @@
       overflow-wrap: anywhere;
     }
     #deviceInfo {
-      flex: 0 1 auto;
-      max-height: 3.2em;
-      overflow: hidden;
-    }
-    .textpane #apiList {
       flex: 1 1 auto;
+      min-height: 3.5em;
+      max-height: none;
+      overflow: auto;
     }
     .link-readout {
       gap: 10px;
@@ -572,9 +604,9 @@
           <span class="k">震動</span><span class="v" id="vibSupport">—</span>
           <span class="k">分享</span><span class="v" id="screenInfo2">—</span>
         </div>
-        <div id="powerInfo" class="kv"></div>
-        <div id="apiList" class="kv hit"></div>
-        <div id="deviceInfo" class="mono-box hit"></div>
+        <pre id="deviceInfo" class="mono-box hit"></pre>
+        <div class="tiles bool-tiles hit" id="apiList"></div>
+        <div id="powerInfo" class="hidden"></div>
       </section>
     </div>
   </div>
@@ -1444,35 +1476,36 @@
           const hasVib = safeCheck(() => typeof n.vibrate === 'function', false);
           if ($('vibSupport')) $('vibSupport').textContent = hasVib ? 'OK' : 'NO';
 
-          const apis = {
-            'DeviceOrientationEvent': safeCheck(() => 'DeviceOrientationEvent' in window),
-            'DeviceMotionEvent': safeCheck(() => 'DeviceMotionEvent' in window),
-            'orientation.permission': safeCheck(() => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'),
-            'Geolocation': safeCheck(() => !!n.geolocation),
-            'getUserMedia': safeCheck(() => typeof n.mediaDevices?.getUserMedia === 'function'),
-            'Vibration': hasVib,
-            'Battery': safeCheck(() => typeof n.getBattery === 'function'),
-            'Bluetooth': safeCheck(() => !!n.bluetooth),
-            'USB': safeCheck(() => !!n.usb),
-            'Serial': safeCheck(() => !!n.serial),
-            'NFC': safeCheck(() => 'NDEFReader' in window),
-            'Screen capture': safeCheck(() => typeof n.mediaDevices?.getDisplayMedia === 'function'),
-            'Gamepad': safeCheck(() => typeof n.getGamepads === 'function'),
-            'Generic sensors': safeCheck(() => ('Accelerometer' in window) || ('Gyroscope' in window)),
-            'AbsoluteOrientationSensor': safeCheck(() => 'AbsoluteOrientationSensor' in window),
-            'UA Client Hints': !!hints,
-            'WebGPU': !!n.gpu,
-            'WebRTC': safeCheck(() => !!window.RTCPeerConnection),
-            'WebSocket': safeCheck(() => !!window.WebSocket),
-            'WebHID': safeCheck(() => !!n.hid),
-            'WebXR': safeCheck(() => !!n.xr),
-            'Network info': !!conn
-          };
+          const apis = [
+            ['Orient', safeCheck(() => 'DeviceOrientationEvent' in window)],
+            ['Motion', safeCheck(() => 'DeviceMotionEvent' in window)],
+            ['OriPerm', safeCheck(() => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')],
+            ['Geo', safeCheck(() => !!n.geolocation)],
+            ['GUM', safeCheck(() => typeof n.mediaDevices?.getUserMedia === 'function')],
+            ['Vib', hasVib],
+            ['Batt', safeCheck(() => typeof n.getBattery === 'function')],
+            ['BT', safeCheck(() => !!n.bluetooth)],
+            ['USB', safeCheck(() => !!n.usb)],
+            ['Serial', safeCheck(() => !!n.serial)],
+            ['NFC', safeCheck(() => 'NDEFReader' in window)],
+            ['ScrCap', safeCheck(() => typeof n.mediaDevices?.getDisplayMedia === 'function')],
+            ['Pad', safeCheck(() => typeof n.getGamepads === 'function')],
+            ['GenSens', safeCheck(() => ('Accelerometer' in window) || ('Gyroscope' in window))],
+            ['AbsOri', safeCheck(() => 'AbsoluteOrientationSensor' in window)],
+            ['UAHints', !!hints],
+            ['WebGPU', !!n.gpu],
+            ['WebRTC', safeCheck(() => !!window.RTCPeerConnection)],
+            ['WS', safeCheck(() => !!window.WebSocket)],
+            ['HID', safeCheck(() => !!n.hid)],
+            ['XR', safeCheck(() => !!n.xr)],
+            ['NetInfo', !!conn]
+          ];
+
+          const boolTile = (k, v) =>
+            `<div class="tile bool" title="${k}"><small>${k}</small><i class="box${v ? ' on' : ''}" aria-hidden="true"></i></div>`;
 
           if ($('apiList')) {
-            $('apiList').innerHTML = Object.entries(apis)
-              .map(([k, v]) => row(k, v ? 'ON' : '—'))
-              .join('');
+            $('apiList').innerHTML = apis.map(([k, v]) => boolTile(k, !!v)).join('');
           }
 
           if ($('overview')) {
@@ -1483,7 +1516,7 @@
               ['GPS', state.gps !== null],
               ['SCR', !!state.screen],
               ['VIB', hasVib]
-            ].map(([k, v]) => `<div class="tile"><small>${k}</small><b class="${v ? 'on' : 'off'}">${v ? 'ON' : '—'}</b></div>`).join('');
+            ].map(([k, v]) => boolTile(k, !!v)).join('');
           }
 
           state.deviceProbe = {
