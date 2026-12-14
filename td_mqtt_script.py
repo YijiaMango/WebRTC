@@ -376,20 +376,45 @@ def _local_cands(name):
 	return [p for p in cands if p]
 
 
-def _load_ground_html():
-	global _ground_html
-	if _ground_html:
-		return _ground_html
+_ground_mtime = None
+_ground_path = None
+
+
+def _load_ground_html(force=False):
+	"""本機 ground.html 依 mtime 熱重載，避免 TD 卡舊畫面（沒有 REAR/FRONT）。"""
+	global _ground_html, _ground_mtime, _ground_path
 	for p in _local_cands('ground.html'):
-		if os.path.isfile(p):
-			with open(p, 'rb') as f:
-				_ground_html = f.read()
-			print('[td] ground from file', p)
+		if not os.path.isfile(p):
+			continue
+		try:
+			mt = os.path.getmtime(p)
+		except Exception:
+			mt = None
+		if (
+			not force
+			and _ground_html is not None
+			and _ground_path == p
+			and mt is not None
+			and mt == _ground_mtime
+		):
 			return _ground_html
-	req = urllib.request.Request(GROUND_URL, headers={'User-Agent': 'TouchDesigner'})
+		with open(p, 'rb') as f:
+			_ground_html = f.read()
+		_ground_path = p
+		_ground_mtime = mt
+		print('[td] ground from file', p, 'bytes', len(_ground_html))
+		return _ground_html
+	if _ground_html and not force:
+		return _ground_html
+	req = urllib.request.Request(
+		GROUND_URL + ('?v=%d' % int(__import__('time').time())),
+		headers={'User-Agent': 'TouchDesigner', 'Cache-Control': 'no-cache'}
+	)
 	with urllib.request.urlopen(req, timeout=12) as r:
 		_ground_html = r.read()
-	print('[td] ground fetched', GROUND_URL)
+	_ground_path = GROUND_URL
+	_ground_mtime = None
+	print('[td] ground fetched', GROUND_URL, 'bytes', len(_ground_html))
 	return _ground_html
 
 
@@ -647,9 +672,14 @@ def onSetupParameters(scriptOp):
 def onPulse(par):
 	if par.name != 'Restart':
 		return
+	global _ground_html, _ground_mtime, _ground_path, _mqtt_js
 	_stop_servers()
 	_clear_filt()
 	_reset_schema()
+	_ground_html = None
+	_ground_mtime = None
+	_ground_path = None
+	_mqtt_js = None
 	_start_servers()
 	return
 
