@@ -174,6 +174,7 @@ def _pick_primary(rows):
 			if s in flat and flat[s] is not None:
 				flat[dst] = flat[s]
 				break
+	flat['raid'] = str(did)
 	flat['deviceId'] = str(did)
 	flat['label'] = str(pack.get('label') or '')
 	flat['ts'] = best_ts
