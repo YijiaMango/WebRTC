@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#000">
+  <title>Yijia Cam View</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      color: #c4b49a;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      overflow: hidden;
+    }
+    #shot {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+      display: block;
+    }
+    #hud {
+      position: fixed;
+      left: 10px;
+      top: 10px;
+      z-index: 2;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      padding: 4px 8px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.55);
+      color: #8a7a66;
+      pointer-events: none;
+      user-select: none;
+    }
+    #hud.on { color: #6ee7b7; }
+    #hud.err { color: #fda4af; }
+  </style>
+</head>
+<body>
+  <img id="shot" alt="cam">
+  <div id="hud">…</div>
+  <script>
+    (function () {
+      var local = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+      var s = document.createElement('script');
+      s.src = local ? '/mqtt.min.js' : 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js';
+      s.onerror = function () {
+        if (!local) return;
+        var f = document.createElement('script');
+        f.src = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js';
+        document.head.appendChild(f);
+      };
+      document.head.appendChild(s);
+    })();
+  </script>
+  <script>
+    (() => {
+      const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
+      const TOPIC_ROOT = 'yijia/sensorhub';
+      const q = new URLSearchParams(location.search);
+      let cam = String(q.get('cam') || q.get('face') || 'rear').toLowerCase();
+      if (cam === 'back' || cam === 'environment' || cam === '後') cam = 'rear';
+      if (cam === 'user' || cam === '前') cam = 'front';
+      if (cam !== 'front') cam = 'rear';
+      const wantRaid = (q.get('raid') || q.get('id') || '').trim();
+      const hud = document.getElementById('hud');
+      const shot = document.getElementById('shot');
+      let blobUrl = null;
+      let lastRaid = wantRaid || '';
+      let mqttClient = null;
+
+      document.title = cam === 'front' ? 'FRONT · Yijia' : 'REAR · Yijia';
+
+      function setHud(text, cls) {
+        hud.textContent = text;
+        hud.className = cls || '';
+      }
+
+      function paint(buf, raid) {
+        const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+        if (!u8.byteLength) return;
+        const blob = new Blob([u8], { type: 'image/jpeg' });
+        const url = URL.createObjectURL(blob);
+        shot.src = url;
+        if (blobUrl) {
+          try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+        }
+        blobUrl = url;
+        lastRaid = raid || lastRaid;
+        setHud((cam === 'front' ? 'FRONT' : 'REAR') + (lastRaid ? ' · ' + lastRaid : ''), 'on');
+      }
+
+      function boot() {
+        if (typeof mqtt === 'undefined' || !mqtt.connect) {
+          setHud('MQTT lib…', 'err');
+          setTimeout(boot, 120);
+          return;
+        }
+        setHud((cam === 'front' ? 'FRONT' : 'REAR') + ' · connecting', '');
+        try { if (mqttClient) mqttClient.end(true); } catch (_) {}
+        const client = mqtt.connect(MQTT_URL, {
+          clientId: 'view_' + cam + '_' + Math.random().toString(16).slice(2, 8),
+          clean: true,
+          reconnectPeriod: 2500,
+          connectTimeout: 8000,
+          keepalive: 30
+        });
+        mqttClient = client;
+        client.on('connect', () => {
+          const sub = wantRaid
+            ? `${TOPIC_ROOT}/frame/${wantRaid}/${cam}`
+            : `${TOPIC_ROOT}/frame/+/${cam}`;
+          client.subscribe(sub, { qos: 0 });
+          setHud((cam === 'front' ? 'FRONT' : 'REAR') + ' · wait frame', '');
+        });
+        client.on('message', (topic, buf, packet) => {
+          if (packet && packet.retain) return;
+          const m = String(topic || '').match(/\/frame\/([^/]+)\/(rear|front)$/);
+          if (!m || m[2] !== cam) return;
+          if (wantRaid && m[1] !== wantRaid) return;
+          paint(buf, m[1]);
+        });
+        client.on('close', () => setHud((cam === 'front' ? 'FRONT' : 'REAR') + ' · MQTT OFF', 'err'));
+        client.on('error', () => setHud('MQTT ERR', 'err'));
+      }
+
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+      else boot();
+    })();
+  </script>
+</body>
+</html>

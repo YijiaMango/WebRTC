@@ -569,8 +569,29 @@ def _http_handle(conn):
 		elif path.startswith('/ground') or path == '/' or path.startswith('/index'):
 			body = _load_ground_html()
 			ctype = 'text/html; charset=utf-8'
+		elif path.endswith('.html'):
+			# 純畫面：/view.html /rear.html /front.html
+			name = path.rsplit('/', 1)[-1]
+			body = None
+			for p in _local_cands(name):
+				if os.path.isfile(p):
+					with open(p, 'rb') as f:
+						body = f.read()
+					break
+			if body is None:
+				msg = b'not found'
+				hdr = (
+					'HTTP/1.1 404 Not Found\r\n'
+					'Content-Type: text/plain\r\n'
+					'Content-Length: %d\r\n'
+					'Connection: close\r\n'
+					'\r\n' % len(msg)
+				).encode('ascii')
+				conn.sendall(hdr + msg)
+				return
+			ctype = 'text/html; charset=utf-8'
 		else:
-			msg = b'use /ground.html?auto=1'
+			msg = b'use /ground.html?auto=1 or /rear.html /front.html'
 			hdr = (
 				'HTTP/1.1 404 Not Found\r\n'
 				'Content-Type: text/plain\r\n'

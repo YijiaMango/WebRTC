@@ -7,6 +7,8 @@
 | 影音入口 | https://yijiamango.github.io/WebRTC/ |
 | SensorHub（手機） | https://yijiamango.github.io/WebRTC/sensor.html?edge=512 |
 | GroundHub（地端） | https://yijiamango.github.io/WebRTC/ground.html?auto=1 |
+| 純畫面・後 | https://yijiamango.github.io/WebRTC/rear.html |
+| 純畫面・前 | https://yijiamango.github.io/WebRTC/front.html |
 
 ## 本機檔（主程式）
 
