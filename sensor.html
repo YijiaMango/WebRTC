@@ -494,7 +494,6 @@
         <div class="previewbox">
           <video id="cameraVideoRear" autoplay playsinline webkit-playsinline muted class="hidden"></video>
           <video id="cameraVideoFront" autoplay playsinline webkit-playsinline muted class="hidden pip"></video>
-          <span class="cameraTag hidden" id="cameraTag">雙鏡</span>
         </div>
       </section>
 
@@ -1749,20 +1748,7 @@
       function refreshCamUi() {
         const rear = state.data && state.data.cameras && state.data.cameras.environment;
         const front = state.data && state.data.cameras && state.data.cameras.user;
-        let label = 'off';
-        if (rear && front) label = '雙鏡';
-        else if (rear) label = '後';
-        else if (front) label = '前';
-        if ($('cameraInfo')) $('cameraInfo').textContent = label;
-        const tag = $('cameraTag');
-        if (tag) {
-          if (rear || front) {
-            tag.textContent = label === 'off' ? 'LIVE' : label;
-            tag.classList.remove('hidden');
-          } else {
-            tag.classList.add('hidden');
-          }
-        }
+        if ($('cameraInfo')) $('cameraInfo').textContent = (rear || front) ? 'on' : 'off';
         // 相容：主 camera = 後優先
         state.data.camera = rear || front || null;
         state.camera = state.cameraRear || state.cameraFront || null;
@@ -2000,10 +1986,7 @@
           packet(true);
           const dual = !!(rear && front);
           log(dual ? 'Cameras: rear+front' : ('Camera: ' + (rear ? 'rear' : 'front') + ' only'));
-          toast(
-            dual ? '前後鏡頭同時開啟' : ((rear ? '後置' : '前置') + '已開（此機無法雙開）'),
-            dual ? 'ok' : 'info'
-          );
+          toast(rear || front ? '相機已啟動' : '相機未啟動', rear || front ? 'ok' : 'err');
         } catch (e) {
           if (keepAlive && hadCam && (state.cameraRear || state.cameraFront)) {
             log('Camera reopen error: ' + e.message);
@@ -2030,7 +2013,6 @@
             video.classList.add('hidden');
           }
         });
-        $('cameraTag') && $('cameraTag').classList.add('hidden');
         if ($('cameraInfo')) $('cameraInfo').textContent = 'off';
         if (state.data) {
           state.data.camera = null;
@@ -2488,7 +2470,6 @@
             if (rear) mountCameraFacing(rear, 'environment');
             if (front) mountCameraFacing(front, 'user');
             if (!rear && !front) fails.push('沒有相機畫面');
-            else if (!(rear && front)) fails.push('單鏡（此機無法前後同時）');
             refreshCamUi();
             if (audio) {
               if (!state.audio) throw new Error('AudioContext 沒建立');
