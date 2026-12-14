@@ -110,7 +110,6 @@
       font-size: 9px;
       letter-spacing: 0.14em;
       color: var(--stage-500);
-      margin-right: auto;
     }
     .btn {
       border: 1px solid var(--stage-700);
@@ -526,6 +525,9 @@
     #apiList .v.on { color: #fff; }
     .link-readout {
       gap: 10px;
+      margin-left: auto;
+      margin-right: 0;
+      justify-content: flex-end;
     }
     .link-readout .link-status {
       display: inline-flex;
@@ -542,7 +544,6 @@
       gap: 8px;
       flex-wrap: nowrap;
       align-items: center;
-      margin-right: auto;
       min-width: 0;
       overflow: hidden;
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
@@ -596,12 +597,12 @@
     <div class="topbar">
       <div class="brand"><span class="yijia">Yijia</span> <span class="product">SensorHub</span></div>
       <div class="ver">v.261214</div>
+      <span class="hidden"><i class="dot" id="secureDot"></i><span id="secure">…</span></span>
+      <span class="hidden"><i class="dot" id="jsDot"></i><span id="jsStatus">JS</span></span>
       <div class="touch-readout link-readout">
         <div><span>raid </span><b id="deviceId" class="hit" title="">—</b></div>
         <div class="link-status"><i class="dot" id="linkDot"></i><b id="linkState" class="off">OFF</b></div>
       </div>
-      <span class="hidden"><i class="dot" id="secureDot"></i><span id="secure">…</span></span>
-      <span class="hidden"><i class="dot" id="jsDot"></i><span id="jsStatus">JS</span></span>
     </div>
 
     <div class="main">
