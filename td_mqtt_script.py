@@ -7,8 +7,8 @@
 
 輸出（同層 parent）:
 - sensor_in     每設備一列，完整 JSON
-- sensor_flat   每設備一列，所有葉值攤平（字串）
-- sensor_num    兩列：name / value，數值通道（接 DAT to CHOP）
+- sensor_flat   每設備一列，短別名欄（字串，固定欄）
+- sensor_num    name/value 固定短別名通道（接 DAT to CHOP）
 - storage       scriptOp.fetch('latest') / fetch('flat') / fetch('primary')
 
 Web Render URL:
@@ -33,7 +33,7 @@ TABLE_NUM = 'sensor_num'
 GROUND_URL = 'https://yijiamango.github.io/WebRTC/ground.html'
 MQTT_JS_URL = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js'
 
-# 優先抽出的數值欄（TD 常用）— 缺的會再補上攤平結果
+# sensor_num／flat 固定通道（短別名）— 不塞 data_*／device_* 重複攤平
 _NUM_PRIORITY = [
 	'micPct', 'micRms',
 	'alpha', 'beta', 'gamma',
@@ -47,7 +47,10 @@ _NUM_PRIORITY = [
 	'screenW', 'screenH',
 	'camW', 'camH', 'camRearW', 'camRearH', 'camFrontW', 'camFrontH',
 	'cameraRear', 'cameraFront',
+	'liveCam', 'liveMic', 'liveMotion', 'liveGps', 'liveLink', 'liveArmed',
+	'ts',
 ]
+_FLAT_META = ('raid', 'deviceId', 'label', 'ts')
 
 # 輸出自動輕濾（指數平滑）；越小越滑
 FILTER_ALPHA = 0.18
@@ -57,6 +60,7 @@ _NO_FILTER = frozenset((
 	'charging', 'torch', 'cameraRear', 'cameraFront',
 	'screenW', 'screenH', 'camW', 'camH',
 	'camRearW', 'camRearH', 'camFrontW', 'camFrontH',
+	'liveCam', 'liveMic', 'liveMotion', 'liveGps', 'liveLink', 'liveArmed',
 ))
 
 _lock = threading.Lock()
@@ -74,10 +78,8 @@ _ground_html = None
 _mqtt_js = None
 _script_path = None
 _filt = {}  # (raid, key) -> smoothed float
-# sensor_num / flat 欄位只增不減，避免 DAT→CHOP 通道數抖動
-_num_schema = list(_NUM_PRIORITY)  # ordered name 清單
+# sensor_num 固定通道 + hold（缺值用上次，通道數永遠固定）
 _num_hold = {}  # name -> last float
-_flat_schema = []  # ordered flat 欄
 
 
 def _set(status=None, stage=None, error=None):
@@ -142,27 +144,9 @@ def _clear_filt(did=None):
 
 
 def _reset_schema():
-	"""Restart 時清空 sticky 欄／hold（保留優先欄骨架）。"""
-	global _num_schema, _num_hold, _flat_schema
-	_num_schema = list(_NUM_PRIORITY)
+	"""Restart 時清空 hold。"""
+	global _num_hold
 	_num_hold = {}
-	_flat_schema = []
-
-
-def _schema_add(schema, name):
-	if name not in schema:
-		schema.append(name)
-
-
-def _num_touch(name, value):
-	"""登記／更新數值通道；缺值時仍靠 hold 輸出。"""
-	global _num_schema, _num_hold
-	name = str(name)
-	_schema_add(_num_schema, name)
-	if _is_num(value):
-		_num_hold[name] = float(value)
-	elif isinstance(value, bool):
-		_num_hold[name] = 1.0 if value else 0.0
 
 
 def _flatten(obj, prefix='', out=None):
@@ -268,6 +252,20 @@ def _pick_primary(rows):
 		'compass': ['data_orientation_compassHeading', 'data_magnetometer_heading'],
 		'cameraRear': ['live_cameraRear'],
 		'cameraFront': ['live_cameraFront'],
+		'camW': ['data_camera_width', 'data_cameras_environment_width'],
+		'camH': ['data_camera_height', 'data_cameras_environment_height'],
+		'camRearW': ['data_cameras_environment_width'],
+		'camRearH': ['data_cameras_environment_height'],
+		'camFrontW': ['data_cameras_user_width'],
+		'camFrontH': ['data_cameras_user_height'],
+		'screenW': ['data_screen_width', 'data_device_screen_width', 'device_screen_width'],
+		'screenH': ['data_screen_height', 'data_device_screen_height', 'device_screen_height'],
+		'liveCam': ['live_camera'],
+		'liveMic': ['live_mic'],
+		'liveMotion': ['live_motion'],
+		'liveGps': ['live_gps'],
+		'liveLink': ['live_link'],
+		'liveArmed': ['live_armed'],
 	}
 	for dst, srcs in aliases.items():
 		if dst in flat and flat[dst] is not None:
@@ -302,11 +300,10 @@ def _flush_tables(scriptOp):
 	except Exception:
 		pass
 
-	# 1) 完整 JSON
+	# 1) 完整 JSON（要挖巢狀欄從這裡拿）
 	tin = _ensure_table(scriptOp, TABLE_IN)
 	tin.clear()
 	tin.appendRow(['raid', 'label', 'ts', 'json'])
-	flat_rows = []
 	for did, pack in rows:
 		tin.appendRow([
 			did,
@@ -314,77 +311,50 @@ def _flush_tables(scriptOp):
 			str(pack.get('ts', '')),
 			json.dumps(pack, ensure_ascii=False)
 		])
-		f = _flatten(pack)
-		f['raid'] = str(did)
-		f['deviceId'] = str(did)
-		f['label'] = str(pack.get('label') or '')
-		f['ts'] = pack.get('ts', '')
-		flat_rows.append((did, f))
 
-	# 2) 主設備數值輕濾 → sensor_num / flat / storage
+	# 2) 主設備短別名輕濾 → 固定通道 sensor_num／slim flat
 	primary_id, primary_flat = _pick_primary(rows)
 	smoothed = {}
 	if primary_id is not None:
-		for k, v in primary_flat.items():
+		for k in _NUM_PRIORITY:
+			v = primary_flat.get(k)
 			if isinstance(v, bool):
-				smoothed[k] = 1 if v else 0
+				smoothed[k] = 1.0 if v else 0.0
 			elif _is_num(v):
 				smoothed[k] = _filter_val(primary_id, k, v)
-			else:
-				smoothed[k] = v
-		for i, (did, f) in enumerate(flat_rows):
-			if str(did) != str(primary_id):
-				continue
-			nf = dict(f)
-			for k in _NUM_PRIORITY:
-				if k in smoothed and _is_num(smoothed[k]):
-					nf[k] = smoothed[k]
-			flat_rows[i] = (did, nf)
-			break
+			elif k == 'ts' and v is not None and v != '':
+				try:
+					smoothed[k] = float(v)
+				except Exception:
+					pass
 
-	# flat 欄只增不減
-	if not _flat_schema:
-		for pref in ('raid', 'deviceId', 'label', 'ts') + tuple(_NUM_PRIORITY):
-			_schema_add(_flat_schema, pref)
-	for _, f in flat_rows:
-		for k in f.keys():
-			_schema_add(_flat_schema, k)
-	keys = list(_flat_schema)
+	# flat：只寫 meta + 短別名（完整 JSON 在 sensor_in）
+	keys = list(_FLAT_META) + [k for k in _NUM_PRIORITY if k not in _FLAT_META]
 	tflat = _ensure_table(scriptOp, TABLE_FLAT)
 	tflat.clear()
 	tflat.appendRow(keys)
-	for _, f in flat_rows:
+	# 每設備一列：從該包抽別名
+	for did, pack in rows:
+		_, f = _pick_primary([(did, pack)])
+		if str(did) == str(primary_id):
+			for k, v in smoothed.items():
+				f[k] = v
 		tflat.appendRow([('' if f.get(k) is None else str(f.get(k))) for k in keys])
 
 	try:
 		scriptOp.store('primary', primary_id)
-		scriptOp.store('flat', smoothed if smoothed else primary_flat)
+		scriptOp.store('flat', smoothed)
 	except Exception:
 		pass
 
-	# sensor_num：固定通道數——出現過的 name 永不刪，缺值用上次 hold（沒有則 0）
-	src = smoothed if smoothed else (primary_flat or {})
-	for k, v in src.items():
-		if isinstance(v, bool) or _is_num(v):
-			_num_touch(k, v)
-		elif k == 'ts' and v != '' and v is not None:
-			try:
-				_num_touch(k, float(v))
-			except Exception:
-				pass
-	# 確保優先欄永遠在表裡（即使還沒收到）
-	for k in _NUM_PRIORITY:
-		_schema_add(_num_schema, k)
+	# sensor_num：通道數永遠 = len(_NUM_PRIORITY)，缺值用 hold／0
+	src = smoothed
 	tnum = _ensure_table(scriptOp, TABLE_NUM)
 	tnum.clear()
 	tnum.appendRow(['name', 'value'])
-	for k in _num_schema:
-		if k in src and (isinstance(src[k], bool) or _is_num(src[k])):
-			v = src[k]
-			if isinstance(v, bool):
-				v = 1.0 if v else 0.0
-			else:
-				v = float(v)
+	for k in _NUM_PRIORITY:
+		if k in src and _is_num(src[k]):
+			v = float(src[k])
 			_num_hold[k] = v
 		else:
 			v = _num_hold.get(k, 0.0)
