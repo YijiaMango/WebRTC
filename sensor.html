@@ -346,6 +346,16 @@
     .params > #motionGauges {
       flex: 3 1 0;
     }
+    .params > #absGauges[hidden] {
+      display: none !important;
+      flex: 0 0 0;
+      height: 0;
+      min-height: 0;
+      overflow: hidden;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
     .panel.textpane {
       overflow: hidden;
       justify-content: flex-start;
@@ -670,7 +680,7 @@
           <div class="gauge"><div class="gauge-head"><span>陀螺Y</span><b id="gyroB">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroB"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>陀螺Z</span><b id="gyroC">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroC"></div></div></div>
         </div>
-        <div class="readings cols3">
+        <div class="readings cols3" id="absGauges" hidden>
           <div class="gauge"><div class="gauge-head"><span>真偏航</span><b id="absAlpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAbsAlpha"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>真俯仰</span><b id="absBeta">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAbsBeta"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>真橫滾</span><b id="absGamma">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAbsGamma"></div></div></div>
@@ -1719,6 +1729,7 @@
           gamma: g,
           absolute: !!abs
         });
+        syncAbsGaugesVisibility();
       }
 
       function startGenericSensors() {
@@ -1787,6 +1798,7 @@
           setSensor('absBeta', 'barAbsBeta', ab, { min: -180, max: 180, bipolar: true });
           setSensor('absGamma', 'barAbsGamma', ag, { min: -90, max: 90, bipolar: true });
           state.data.absOrient = round1({ ...eul, filteredAlpha: aa, filteredBeta: ab, filteredGamma: ag });
+          syncAbsGaugesVisibility();
           markMotionSample();
         });
         open('Magnetometer', window.Magnetometer, (s) => {
@@ -2063,6 +2075,45 @@
         return v == null || Number.isNaN(Number(v)) ? null : Number(v);
       }
 
+      function angDiffDeg(a, b) {
+        const x = num(a);
+        const y = num(b);
+        if (x == null || y == null) return null;
+        let d = Math.abs(x - y) % 360;
+        if (d > 180) d = 360 - d;
+        return d;
+      }
+
+      // 相對／絕對姿態接近就不佔 UI；分岔才顯示真偏航列（資料仍上報）
+      const ABS_SHOW_DEG = 12;
+      function syncAbsGaugesVisibility() {
+        const row = $('absGauges');
+        if (!row) return;
+        const o = state.data && state.data.orientation;
+        const oa = (state.data && (state.data.orientationAbsolute || state.data.absOrient)) || null;
+        const absA = oa && (oa.filteredAlpha != null ? oa.filteredAlpha : oa.alpha);
+        const absB = oa && (oa.filteredBeta != null ? oa.filteredBeta : oa.beta);
+        const absG = oa && (oa.filteredGamma != null ? oa.filteredGamma : oa.gamma);
+        const da = o ? angDiffDeg(o.alpha, absA) : null;
+        const db = o ? angDiffDeg(o.beta, absB) : null;
+        const dg = o ? angDiffDeg(o.gamma, absG) : null;
+        const haveAbs = absA != null || absB != null || absG != null;
+        const diverge = haveAbs && (
+          (da != null && da > ABS_SHOW_DEG)
+          || (db != null && db > ABS_SHOW_DEG)
+          || (dg != null && dg > ABS_SHOW_DEG)
+        );
+        row.hidden = !diverge;
+        if (state.data) {
+          state.data.orientDiff = round1({
+            alpha: da,
+            beta: db,
+            gamma: dg,
+            showAbs: diverge
+          });
+        }
+      }
+
       function setBar(barId, value, { min = 0, max = 1, bipolar = false } = {}) {
         const el = $(barId);
         if (!el) return;
@@ -2130,6 +2181,7 @@
           compassHeading: heading,
           filter: GYRO_FILTER
         });
+        syncAbsGaugesVisibility();
         markMotionSample();
       }
 
@@ -2158,6 +2210,7 @@
           absolute: e.absolute,
           filter: GYRO_FILTER
         });
+        syncAbsGaugesVisibility();
         markMotionSample();
       }
 
@@ -2296,6 +2349,7 @@
         setBar('barGyroA', null, { min: -10, max: 10, bipolar: true });
         setBar('barGyroB', null, { min: -10, max: 10, bipolar: true });
         setBar('barGyroC', null, { min: -10, max: 10, bipolar: true });
+        if ($('absGauges')) $('absGauges').hidden = true;
         scan();
         if (write) {
           log('Motion stopped');
