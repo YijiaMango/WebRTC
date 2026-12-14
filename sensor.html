@@ -672,9 +672,9 @@
           <div class="gauge"><div class="gauge-head"><span>Absβ</span><b id="absBeta">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAbsBeta"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>Absγ</span><b id="absGamma">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAbsGamma"></div></div></div>
         </div>
-        <div class="readings cols2">
-          <div class="gauge"><div class="gauge-head"><span>Comp</span><b id="compass">—</b></div><div class="slider-track"><div class="slider-fill" id="barCompass"></div></div></div>
-          <div class="gauge"><div class="gauge-head"><span>Batt</span><b id="batt">—</b></div><div class="slider-track"><div class="slider-fill" id="barBatt"></div></div></div>
+        <div class="gauge">
+          <div class="gauge-head"><span>Comp</span><b id="compass">—</b></div>
+          <div class="slider-track"><div class="slider-fill" id="barCompass"></div></div>
         </div>
         <div class="gauge">
           <div class="gauge-head"><span>MIC</span><b id="micValue">—</b></div>
@@ -694,6 +694,10 @@
           <div class="gauge"><div class="gauge-head"><span>Tx</span><b id="ptrX">—</b></div><div class="slider-track"><div class="slider-fill" id="barPtrX"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>Ty</span><b id="ptrY">—</b></div><div class="slider-track"><div class="slider-fill" id="barPtrY"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>P</span><b id="ptrP">—</b></div><div class="slider-track"><div class="slider-fill" id="barPtrP"></div></div></div>
+        </div>
+        <div class="readings cols2">
+          <div class="gauge"><div class="gauge-head"><span>Temp</span><b id="temp">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barTemp"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Batt</span><b id="batt">—</b></div><div class="slider-track"><div class="slider-fill" id="barBatt"></div></div></div>
         </div>
       </section>
 
@@ -1783,6 +1787,12 @@
           if (heading < 0) heading += 360;
           setSensor('compass', 'barCompass', heading, { min: 0, max: 360, suffix: '°' });
           state.data.magnetometer = round1({ x: s.x, y: s.y, z: s.z, heading });
+          markMotionSample();
+        });
+        open('TemperatureSensor', window.TemperatureSensor, (s) => {
+          const t = num(s.celsius != null ? s.celsius : s.temperature);
+          if (t == null) return;
+          paintTemp(t);
           markMotionSample();
         });
         if (!('Accelerometer' in window) && !('GravitySensor' in window)) {
@@ -3048,17 +3058,31 @@
         uplink();
       }
 
+      function paintTemp(celsius) {
+        const t = num(celsius);
+        if (t == null) {
+          setSensor('temp', 'barTemp', null, { min: -20, max: 80, bipolar: true, suffix: '°C' });
+          return;
+        }
+        setSensor('temp', 'barTemp', t, { min: -20, max: 80, bipolar: true, digits: 1, suffix: '°C' });
+        state.data.temperature = round1(t);
+      }
+
       function paintBattery() {
         const b = state.data && state.data.battery;
         const el = $('battInfo');
         if (!b || b.level == null) {
           if (el) el.textContent = '—';
           setSensor('batt', 'barBatt', null, { min: 0, max: 100, suffix: '%' });
-          return;
+        } else {
+          const pct = Math.round(Number(b.level) * 1000) / 10;
+          if (el) el.textContent = Math.round(pct) + '%' + (b.charging ? ' · 充電中' : '');
+          setSensor('batt', 'barBatt', pct, { min: 0, max: 100, digits: 1, suffix: '%' });
         }
-        const pct = Math.round(Number(b.level) * 1000) / 10;
-        if (el) el.textContent = Math.round(pct) + '%' + (b.charging ? ' · 充電中' : '');
-        setSensor('batt', 'barBatt', pct, { min: 0, max: 100, digits: 1, suffix: '%' });
+        // 少數實作會帶 battery.temperature（°C）
+        if (b && b.temperature != null && state.data.temperature == null) {
+          paintTemp(b.temperature);
+        }
       }
 
       // 電池狀態（左 DEV 直接顯示，不需按鈕）
@@ -3072,32 +3096,24 @@
         }
         try {
           const b = await navigator.getBattery();
-          state.data.battery = {
+          const snapBatt = () => ({
             level: b.level,
             charging: b.charging,
             chargingTime: b.chargingTime,
-            dischargingTime: b.dischargingTime
-          };
+            dischargingTime: b.dischargingTime,
+            temperature: b.temperature
+          });
+          state.data.battery = snapBatt();
           if (!b._hubBound) {
             b._hubBound = true;
             b.addEventListener('levelchange', () => {
-              state.data.battery = {
-                level: b.level,
-                charging: b.charging,
-                chargingTime: b.chargingTime,
-                dischargingTime: b.dischargingTime
-              };
+              state.data.battery = snapBatt();
               paintBattery();
               renderPowerInfo();
               uplink(true);
             });
             b.addEventListener('chargingchange', () => {
-              state.data.battery = {
-                level: b.level,
-                charging: b.charging,
-                chargingTime: b.chargingTime,
-                dischargingTime: b.dischargingTime
-              };
+              state.data.battery = snapBatt();
               paintBattery();
               renderPowerInfo();
               uplink(true);

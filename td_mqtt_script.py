@@ -43,7 +43,7 @@ _NUM_PRIORITY = [
 	'lat', 'lon', 'alt', 'gpsAcc', 'gpsSpeed', 'gpsHeading',
 	'micRms',
 	'ptrX', 'ptrY', 'ptrP',
-	'batt', 'charging',
+	'temp', 'batt', 'charging',
 	'screenW', 'screenH',
 	'camW', 'camH', 'camRearW', 'camRearH', 'camFrontW', 'camFrontH',
 	'cameraRear', 'cameraFront',
