@@ -288,8 +288,8 @@
     (() => {
       const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
       const TOPIC_ROOT = 'yijia/sensorhub';
-      const STALE_MS = 3000; // 無新包多久踢掉
-      const FRESH_MS = 3000; // 包太舊直接丟（雙保險；retained 另擋）
+      const STALE_MS = 5000; // 無新包多久踢掉
+      const FRESH_MS = 8000; // 包太舊直接丟（雙保險；retained 另擋；放寬防時鐘差）
       const $ = (id) => document.getElementById(id);
 
       const hub = {
@@ -672,6 +672,8 @@
         }
         if (tries >= 40) {
           $('mqttState').textContent = 'MQTT lib missing';
+          // 仍 listen：至少維持 TD WS；之後若 CDN 晚到可再按 Listen
+          listen();
           return;
         }
         setTimeout(() => listenWhenReady(tries + 1), 100);

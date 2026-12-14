@@ -524,6 +524,22 @@ def _accept_loop(srv):
 		threading.Thread(target=_client_loop, args=(conn, addr), daemon=True).start()
 
 
+def _http_reply(conn, code, ctype, body):
+	if not isinstance(body, (bytes, bytearray)):
+		body = str(body).encode('utf-8', 'ignore')
+	reason = {200: 'OK', 404: 'Not Found', 500: 'Error'}.get(code, 'OK')
+	hdr = (
+		'HTTP/1.1 %d %s\r\n'
+		'Content-Type: %s\r\n'
+		'Cache-Control: no-store\r\n'
+		'Access-Control-Allow-Origin: *\r\n'
+		'Content-Length: %d\r\n'
+		'Connection: close\r\n'
+		'\r\n' % (code, reason, ctype, len(body))
+	).encode('ascii')
+	conn.sendall(hdr + body)
+
+
 def _http_handle(conn):
 	try:
 		conn.settimeout(10)
@@ -538,31 +554,23 @@ def _http_handle(conn):
 		path = parts[1] if len(parts) > 1 else '/'
 		path = path.split('?', 1)[0]
 		if path.startswith('/mqtt') and path.endswith('.js'):
-			body = _load_mqtt_js()
-			ctype = 'application/javascript; charset=utf-8'
-		elif path.startswith('/ground') or path == '/' or path.startswith('/index'):
-			body = _load_ground_html()
-			ctype = 'text/html; charset=utf-8'
-		else:
-			msg = b'use /ground.html?auto=1'
-			hdr = (
-				'HTTP/1.1 404 Not Found\r\n'
-				'Content-Type: text/plain\r\n'
-				'Content-Length: %d\r\n'
-				'Connection: close\r\n'
-				'\r\n' % len(msg)
-			).encode('ascii')
-			conn.sendall(hdr + msg)
+			try:
+				body = _load_mqtt_js()
+				_http_reply(conn, 200, 'application/javascript; charset=utf-8', body)
+			except Exception as e:
+				print('[td-http] mqtt.js', e)
+				# 回 302 字串提示；ground 的 onerror 會改抓 CDN
+				_http_reply(conn, 500, 'text/plain; charset=utf-8', 'mqtt load fail: %s' % e)
 			return
-		hdr = (
-			'HTTP/1.1 200 OK\r\n'
-			'Content-Type: %s\r\n'
-			'Cache-Control: no-store\r\n'
-			'Content-Length: %d\r\n'
-			'Connection: close\r\n'
-			'\r\n' % (ctype, len(body))
-		).encode('ascii')
-		conn.sendall(hdr + body)
+		if path.startswith('/ground') or path == '/' or path.startswith('/index'):
+			try:
+				body = _load_ground_html()
+				_http_reply(conn, 200, 'text/html; charset=utf-8', body)
+			except Exception as e:
+				print('[td-http] ground', e)
+				_http_reply(conn, 500, 'text/plain; charset=utf-8', 'ground load fail: %s' % e)
+			return
+		_http_reply(conn, 404, 'text/plain; charset=utf-8', b'use /ground.html?auto=1')
 	except Exception as e:
 		print('[td-http]', e)
 	finally:
@@ -628,7 +636,7 @@ def _start_servers():
 
 
 def _stop_servers():
-	global _ws_server, _http_server, _accept_thread, _http_thread, _ground_html, _mqtt_js
+	global _ws_server, _http_server, _accept_thread, _http_thread, _ground_html
 	for s in (_ws_server, _http_server):
 		if s:
 			try:
@@ -639,8 +647,8 @@ def _stop_servers():
 	_http_server = None
 	_accept_thread = None
 	_http_thread = None
+	# 重載 ground（改檔後 Restart 生效）；mqtt.min.js 快取保留，避免 Restart 時外網掛掉
 	_ground_html = None
-	_mqtt_js = None
 	_set('stop', 'stopped', '')
 
 
@@ -681,15 +689,17 @@ def onCook(scriptOp):
 		scriptOp.clear()
 		scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'webrender', 'tables', 'error'])
 		scriptOp.appendRow(list(row))
-	# 有 client 或尚有 dirty：每幀 cook；否則放慢
+	# 永遠排程下一煮：bind 失敗也要重試，否則會永久停死
 	if st == 'run':
 		delay = 1 if (c > 0 or dirty or n > 0) else 20
-		try:
-			run(
-				"op(%r).cook(force=True)" % scriptOp.path,
-				delayFrames=delay,
-				fromOP=scriptOp
-			)
-		except Exception:
-			pass
+	else:
+		delay = 60
+	try:
+		run(
+			"op(%r).cook(force=True)" % scriptOp.path,
+			delayFrames=delay,
+			fromOP=scriptOp
+		)
+	except Exception:
+		pass
 	return
