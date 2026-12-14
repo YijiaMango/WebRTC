@@ -377,6 +377,7 @@
     }
     .tiles.bool-tiles {
       flex: 0 0 auto;
+      grid-template-columns: repeat(6, 1fr);
     }
     .tile {
       min-width: 0;
@@ -724,6 +725,9 @@
           <span class="k">時區</span><span class="v" id="hwTz">—</span>
           <span class="k">震動</span><span class="v" id="vibSupport">—</span>
           <span class="k">分享</span><span class="v" id="screenInfo2">—</span>
+          <span class="k">感測</span><span class="v" id="hwSense">—</span>
+          <span class="k">周邊</span><span class="v" id="hwPeriph">—</span>
+          <span class="k">連線API</span><span class="v" id="hwConnApi">—</span>
         </div>
         <div id="apiList" class="hidden"></div>
         <div id="powerInfo" class="hidden"></div>
@@ -1900,25 +1904,37 @@
             $('screenInfo2').textContent = canShare ? 'OK' : 'NO';
           }
 
-          // 底部 API：略過上方 DEV／即時列已有的（鏡頭/麥克/震動/電量/網路/分享/定位/燈光…）
-          state.apiTiles = [
+          // API 能力說明併入 DEV（底欄只留即時狀態）
+          const senseFlags = [
             ['方向', safeCheck(() => 'DeviceOrientationEvent' in window)],
             ['動作', safeCheck(() => 'DeviceMotionEvent' in window)],
-            ['方向權限', safeCheck(() => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')],
+            ['權限', safeCheck(() => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')],
+            ['通用', safeCheck(() => ('Accelerometer' in window) || ('Gyroscope' in window))],
+            ['絕對', safeCheck(() => 'AbsoluteOrientationSensor' in window)]
+          ];
+          const periphFlags = [
             ['藍牙', safeCheck(() => !!n.bluetooth)],
             ['USB', safeCheck(() => !!n.usb)],
-            ['序列埠', safeCheck(() => !!n.serial)],
+            ['序列', safeCheck(() => !!n.serial)],
             ['NFC', safeCheck(() => 'NDEFReader' in window)],
             ['手把', safeCheck(() => typeof n.getGamepads === 'function')],
-            ['通用感測', safeCheck(() => ('Accelerometer' in window) || ('Gyroscope' in window))],
-            ['絕對方位', safeCheck(() => 'AbsoluteOrientationSensor' in window)],
-            ['UA提示', !!hints],
-            ['WebRTC', safeCheck(() => !!window.RTCPeerConnection)],
-            ['WebSocket', safeCheck(() => !!window.WebSocket)],
             ['HID', safeCheck(() => !!n.hid)],
             ['XR', safeCheck(() => !!n.xr)]
           ];
-          state.apiFlags = Object.fromEntries(state.apiTiles);
+          const connFlags = [
+            ['UA', !!hints],
+            ['WebRTC', safeCheck(() => !!window.RTCPeerConnection)],
+            ['WS', safeCheck(() => !!window.WebSocket)]
+          ];
+          const fmtCaps = (rows) => {
+            const on = rows.filter(([, v]) => v).map(([k]) => k);
+            return on.length ? on.join('·') : 'NO';
+          };
+          if ($('hwSense')) $('hwSense').textContent = fmtCaps(senseFlags);
+          if ($('hwPeriph')) $('hwPeriph').textContent = fmtCaps(periphFlags);
+          if ($('hwConnApi')) $('hwConnApi').textContent = fmtCaps(connFlags);
+          state.apiTiles = [];
+          state.apiFlags = Object.fromEntries(senseFlags.concat(periphFlags, connFlags));
 
           paintLiveFlags();
 
@@ -1965,6 +1981,7 @@
             })(),
             aspect: deviceAspectInfo(),
             insets,
+            apis: state.apiFlags,
             secure: isSec
           };
           state.data.device = state.deviceProbe;
@@ -2657,7 +2674,7 @@
         if (!el) return;
         const tile = (k, v) =>
           `<div class="tile bool" title="${k}"><small>${k}</small><i class="box${v ? ' on' : ''}" aria-hidden="true"></i></div>`;
-        // 即時狀態 + 全部 API 能力（用來檢查失效）
+        // 底欄只留即時開關；能力說明在 DEV
         const live = [
           ['鏡頭', !!(state.cameraRear || state.cameraFront || state.camera)],
           ['姿態', !!state.motion],
@@ -2666,8 +2683,7 @@
           ['燈光', !!state.torchOn],
           ['上報', !!state.linkOn]
         ];
-        const apis = Array.isArray(state.apiTiles) ? state.apiTiles : [];
-        el.innerHTML = live.concat(apis).map(([k, v]) => tile(k, !!v)).join('');
+        el.innerHTML = live.map(([k, v]) => tile(k, !!v)).join('');
       }
 
       function setTorchUi(on) {
