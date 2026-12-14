@@ -22,7 +22,6 @@ import threading
 import hashlib
 import base64
 import os
-import time
 import urllib.request
 import copy
 
@@ -64,8 +63,6 @@ _http_thread = None
 _ground_html = None
 _mqtt_js = None
 _script_path = None
-_last_flush_t = 0.0
-FLUSH_HZ = 20.0  # 表重寫上限，避免 cook 迴圈把 TD FPS 砍半
 
 
 def _set(status=None, stage=None, error=None):
@@ -213,17 +210,12 @@ def _pick_primary(rows):
 
 
 def _flush_tables(scriptOp):
-	global _dirty, _last_flush_t
-	now = time.time()
+	global _dirty
 	with _lock:
 		if not _dirty:
 			return
-		# 有新包也限速重寫（保留 _dirty，下一 cook 再刷）
-		if (now - _last_flush_t) < (1.0 / FLUSH_HZ):
-			return
 		rows = [(k, copy.deepcopy(v)) for k, v in _latest.items()]
 		_dirty = False
-	_last_flush_t = now
 
 	# storage：給 expression / Script CHOP 用
 	try:
@@ -232,7 +224,7 @@ def _flush_tables(scriptOp):
 	except Exception:
 		pass
 
-	# 1) 完整 JSON（大包；限速後才寫）
+	# 1) 完整 JSON
 	tin = _ensure_table(scriptOp, TABLE_IN)
 	tin.clear()
 	tin.appendRow(['raid', 'label', 'ts', 'json'])
@@ -632,7 +624,6 @@ def onCook(scriptOp):
 	_flush_tables(scriptOp)
 	with _lock:
 		st, stage, err, n, c = _status, _stage, _error, len(_latest), _clients
-		pending = _dirty
 	scriptOp.clear()
 	scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'webrender', 'tables', 'error'])
 	scriptOp.appendRow([
@@ -644,12 +635,13 @@ def onCook(scriptOp):
 		'%s + %s + %s' % (TABLE_IN, TABLE_FLAT, TABLE_NUM),
 		err
 	])
-	# 主執行緒 cook 迴圈：有 client 才跟；delayFrames=2 ≈ 半幀率，減 TD FPS 負擔
-	if st == 'run' and (c > 0 or pending):
+	# 主執行緒自己排下一幀 cook（勿從 WS 執行緒碰 op／run → THREAD CONFLICT）
+	# servers 在跑就持續 flush，表才會跟著感測跳
+	if st == 'run':
 		try:
 			run(
 				"op(%r).cook(force=True)" % scriptOp.path,
-				delayFrames=2,
+				delayFrames=1,
 				fromOP=scriptOp
 			)
 		except Exception:
