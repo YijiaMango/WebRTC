@@ -626,20 +626,23 @@
         const v = num(value);
         if (v == null) return null;
         const prev = state.filt[key];
+        let out;
         if (prev == null || Number.isNaN(prev)) {
           state.filt[key] = v;
-          return v;
-        }
-        if (wrap360) {
+          out = v;
+        } else if (wrap360) {
           let d = v - prev;
           while (d > 180) d -= 360;
           while (d < -180) d += 360;
-          const out = prev + GYRO_FILTER * d;
+          out = prev + GYRO_FILTER * d;
           state.filt[key] = ((out % 360) + 360) % 360;
-          return state.filt[key];
+          out = state.filt[key];
+        } else {
+          out = prev + GYRO_FILTER * (v - prev);
+          state.filt[key] = out;
         }
-        state.filt[key] = prev + GYRO_FILTER * (v - prev);
-        return state.filt[key];
+        // 內部保留全精度濾波；對外一律一位
+        return round1(out);
       }
 
       function resetGyroFilter() {
@@ -1268,13 +1271,12 @@
           const aa = filtGyro('absAlpha', eul.alpha, { wrap360: true });
           setSensor('absAlpha', 'barAbsAlpha', aa, { min: 0, max: 360 });
         }
-        state.data.orientation = {
+        state.data.orientation = round1({
           alpha: a,
           beta: b,
           gamma: g,
-          absolute: !!abs,
-          raw: { alpha: eul.alpha, beta: eul.beta, gamma: eul.gamma }
-        };
+          absolute: !!abs
+        });
       }
 
       function startGenericSensors() {
@@ -1307,7 +1309,7 @@
           setSensor('ax', 'barAx', s.x, { min: -20, max: 20, bipolar: true });
           setSensor('ay', 'barAy', s.y, { min: -20, max: 20, bipolar: true });
           setSensor('az', 'barAz', s.z, { min: -20, max: 20, bipolar: true });
-          state.data.accel = { x: s.x, y: s.y, z: s.z, gravity: true };
+          state.data.accel = round1({ x: s.x, y: s.y, z: s.z, gravity: true });
           markMotionSample();
         });
         open('GravitySensor', window.GravitySensor, (s) => {
@@ -1315,7 +1317,7 @@
           setSensor('ax', 'barAx', s.x, { min: -20, max: 20, bipolar: true });
           setSensor('ay', 'barAy', s.y, { min: -20, max: 20, bipolar: true });
           setSensor('az', 'barAz', s.z, { min: -20, max: 20, bipolar: true });
-          state.data.gravity = { x: s.x, y: s.y, z: s.z };
+          state.data.gravity = round1({ x: s.x, y: s.y, z: s.z });
           markMotionSample();
         });
         open('Gyroscope', window.Gyroscope, (s) => {
@@ -1325,35 +1327,35 @@
           setSensor('gyroA', 'barGyroA', gx, { min: -10, max: 10, bipolar: true });
           setSensor('gyroB', 'barGyroB', gy, { min: -10, max: 10, bipolar: true });
           setSensor('gyroC', 'barGyroC', gz, { min: -10, max: 10, bipolar: true });
-          state.data.gyro = { x: gx, y: gy, z: gz, raw: { x: s.x, y: s.y, z: s.z } };
+          state.data.gyro = round1({ x: gx, y: gy, z: gz });
           markMotionSample();
         });
         open('RelativeOrientationSensor', window.RelativeOrientationSensor, (s) => {
           const eul = quatToEuler(s.quaternion || [0, 0, 0, 1]);
           applyEuler(eul, false);
-          state.data.relOrient = eul;
+          state.data.relOrient = round1(eul);
           markMotionSample();
         });
         open('AbsoluteOrientationSensor', window.AbsoluteOrientationSensor, (s) => {
           const eul = quatToEuler(s.quaternion || [0, 0, 0, 1]);
           const aa = filtGyro('absAlpha', eul.alpha, { wrap360: true });
           setSensor('absAlpha', 'barAbsAlpha', aa, { min: 0, max: 360 });
-          state.data.absOrient = { ...eul, filteredAlpha: aa };
+          state.data.absOrient = round1({ ...eul, filteredAlpha: aa });
           markMotionSample();
         });
         open('Magnetometer', window.Magnetometer, (s) => {
           let heading = Math.atan2(s.y, s.x) * 180 / Math.PI;
           if (heading < 0) heading += 360;
-          setSensor('compass', 'barCompass', heading, { min: 0, max: 360, digits: 1, suffix: '°' });
-          state.data.magnetometer = { x: s.x, y: s.y, z: s.z, heading };
+          setSensor('compass', 'barCompass', heading, { min: 0, max: 360, suffix: '°' });
+          state.data.magnetometer = round1({ x: s.x, y: s.y, z: s.z, heading });
           markMotionSample();
         });
         if (!('Accelerometer' in window) && !('GravitySensor' in window)) {
           open('LinearAccelerationSensor', window.LinearAccelerationSensor, (s) => {
-            $('ax').textContent = fmt(s.x);
-            $('ay').textContent = fmt(s.y);
-            $('az').textContent = fmt(s.z);
-            state.data.linearAccel = { x: s.x, y: s.y, z: s.z };
+            setSensor('ax', null, s.x, { min: -20, max: 20, bipolar: true });
+            setSensor('ay', null, s.y, { min: -20, max: 20, bipolar: true });
+            setSensor('az', null, s.z, { min: -20, max: 20, bipolar: true });
+            state.data.linearAccel = round1({ x: s.x, y: s.y, z: s.z });
             markMotionSample();
           });
         }
@@ -1567,11 +1569,12 @@
 
       function setSensor(textId, barId, value, opts) {
         const n = num(value);
+        const digits = opts && opts.digits != null ? opts.digits : 1;
         const el = $(textId);
         if (el) {
           if (n == null) el.textContent = '—';
-          else if (opts && opts.suffix) el.textContent = fmt(n, opts.digits ?? 2) + opts.suffix;
-          else el.textContent = fmt(n, opts && opts.digits != null ? opts.digits : 2);
+          else if (opts && opts.suffix) el.textContent = fmt(n, digits) + opts.suffix;
+          else el.textContent = fmt(n, digits);
         }
         if (barId) setBar(barId, n, opts || {});
       }
@@ -1592,39 +1595,39 @@
         if (fa != null) setSensor('alpha', 'barAlpha', fa, { min: 0, max: 360 });
         if (fb != null) setSensor('beta', 'barBeta', fb, { min: -180, max: 180, bipolar: true });
         if (fg != null) setSensor('gamma', 'barGamma', fg, { min: -90, max: 90, bipolar: true });
-        if (heading != null) setSensor('compass', 'barCompass', heading, { min: 0, max: 360, digits: 1, suffix: '°' });
-        state.data.orientation = {
+        if (heading != null) setSensor('compass', 'barCompass', heading, { min: 0, max: 360, suffix: '°' });
+        state.data.orientation = round1({
           alpha: fa,
           beta: fb,
           gamma: fg,
           absolute: e.absolute,
           compassHeading: heading,
-          raw: { alpha: e.alpha, beta: e.beta, gamma: e.gamma },
           filter: GYRO_FILTER
-        };
+        });
         markMotionSample();
       }
 
       function orientAbs(e) {
         state.motionPackets++;
         const alpha = num(e.alpha);
-        if (alpha == null && num(e.beta) == null && num(e.gamma) == null) {
+        const beta = num(e.beta);
+        const gamma = num(e.gamma);
+        if (alpha == null && beta == null && gamma == null) {
           state.motionNullEvents++;
           return;
         }
         const fa = alpha != null ? filtGyro('absAlpha', alpha, { wrap360: true }) : null;
         if (fa != null) setSensor('absAlpha', 'barAbsAlpha', fa, { min: 0, max: 360 });
         if (e.absolute && fa != null && state.data.orientation?.compassHeading == null) {
-          setSensor('compass', 'barCompass', fa, { min: 0, max: 360, digits: 1, suffix: '°' });
+          setSensor('compass', 'barCompass', fa, { min: 0, max: 360, suffix: '°' });
         }
-        state.data.orientationAbsolute = {
+        state.data.orientationAbsolute = round1({
           alpha: fa,
-          beta: e.beta,
-          gamma: e.gamma,
+          beta,
+          gamma,
           absolute: e.absolute,
-          raw: { alpha: e.alpha },
           filter: GYRO_FILTER
-        };
+        });
         markMotionSample();
       }
 
@@ -1643,23 +1646,25 @@
           state.motionNullEvents++;
           return;
         }
-        if (x != null) setSensor('ax', 'barAx', x, { min: -20, max: 20, bipolar: true });
-        if (y != null) setSensor('ay', 'barAy', y, { min: -20, max: 20, bipolar: true });
-        if (z != null) setSensor('az', 'barAz', z, { min: -20, max: 20, bipolar: true });
+        const rx = x != null ? round1(x) : null;
+        const ry = y != null ? round1(y) : null;
+        const rz = z != null ? round1(z) : null;
+        if (rx != null) setSensor('ax', 'barAx', rx, { min: -20, max: 20, bipolar: true });
+        if (ry != null) setSensor('ay', 'barAy', ry, { min: -20, max: 20, bipolar: true });
+        if (rz != null) setSensor('az', 'barAz', rz, { min: -20, max: 20, bipolar: true });
         const fgx = gx != null ? filtGyro('gyroA', gx) : null;
         const fgy = gy != null ? filtGyro('gyroB', gy) : null;
         const fgz = gz != null ? filtGyro('gyroC', gz) : null;
         if (fgx != null) setSensor('gyroA', 'barGyroA', fgx, { min: -10, max: 10, bipolar: true });
         if (fgy != null) setSensor('gyroB', 'barGyroB', fgy, { min: -10, max: 10, bipolar: true });
         if (fgz != null) setSensor('gyroC', 'barGyroC', fgz, { min: -10, max: 10, bipolar: true });
-        state.data.motion = {
+        state.data.motion = round1({
           acceleration: { x: raw.x, y: raw.y, z: raw.z },
           includingGravity: { x: g.x, y: g.y, z: g.z },
           rotationRate: { alpha: fgx, beta: fgy, gamma: fgz },
-          rotationRateRaw: { alpha: r.alpha, beta: r.beta, gamma: r.gamma },
           filter: GYRO_FILTER,
           interval: e.interval
-        };
+        });
         markMotionSample();
       }
 
@@ -1975,7 +1980,7 @@
           const rms = Math.sqrt(sum / dataArr.length);
           const pct = Math.min(100, rms * 300);
           setSensor('micValue', 'micMeter', pct, { min: 0, max: 100, digits: 1, suffix: '%' });
-          state.data.microphone = { rms: Number(rms.toFixed(4)) };
+          state.data.microphone = { rms: round1(rms) };
           packet();
           state.raf = requestAnimationFrame(tick);
         };
@@ -2113,10 +2118,10 @@
       // GPS 定位
       function gpsUpdate(p) {
         const c = p.coords;
-        setSensor('lat', 'barLat', c.latitude, { min: -90, max: 90, bipolar: true, digits: 6 });
-        setSensor('lon', 'barLon', c.longitude, { min: -180, max: 180, bipolar: true, digits: 6 });
-        setSensor('accuracy', 'barAccuracy', c.accuracy, { min: 0, max: 100, digits: 1, suffix: ' m' });
-        state.data.gps = {
+        setSensor('lat', 'barLat', c.latitude, { min: -90, max: 90, bipolar: true, digits: 1 });
+        setSensor('lon', 'barLon', c.longitude, { min: -180, max: 180, bipolar: true, digits: 1 });
+        setSensor('accuracy', 'barAccuracy', c.accuracy, { min: 0, max: 100, suffix: ' m' });
+        state.data.gps = round1({
           latitude: c.latitude,
           longitude: c.longitude,
           accuracy: c.accuracy,
@@ -2124,7 +2129,7 @@
           speed: c.speed,
           heading: c.heading,
           timestamp: p.timestamp
-        };
+        });
         packet(true);
       }
 

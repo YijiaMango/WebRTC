@@ -397,7 +397,7 @@
             <span class="k">cam</span><span class="v">${camText}</span>
             <span class="k">α β γ</span><span class="v">${fmt(o && o.alpha)} ${fmt(o && o.beta)} ${fmt(o && o.gamma)}</span>
             <span class="k">gyro</span><span class="v">${fmt(g && g.x)} ${fmt(g && g.y)} ${fmt(g && g.z)}</span>
-            <span class="k">gps</span><span class="v">${gps && gps.latitude != null ? fmt(gps.latitude, 5) + ',' + fmt(gps.longitude, 5) : '—'}</span>
+            <span class="k">gps</span><span class="v">${gps && gps.latitude != null ? fmt(gps.latitude) + ',' + fmt(gps.longitude) : '—'}</span>
             <span class="k">batt</span><span class="v">${bat && bat.level != null ? Math.round(bat.level * 100) + '%' : '—'}</span>
             <span class="k">age</span><span class="v">${Math.max(0, Math.round((Date.now() - d.lastSeen) / 100) / 10)}s</span>
           </div>`;
