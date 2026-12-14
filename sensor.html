@@ -1243,15 +1243,25 @@
         }
       }
 
+      function clearMqttRetain(id) {
+        if (!state.mqtt || !id) return;
+        try {
+          state.mqtt.publish(topicPresence(id), '', { qos: 0, retain: true });
+          state.mqtt.publish(topicDev(id), '', { qos: 0, retain: true });
+        } catch (_) {}
+      }
+
       function linkDisconnect(silent = false) {
         const id = state.deviceId || ensureDeviceId();
         if (state.mqtt && state.linkOn) {
+          // 即時 bye（不 retain）＋清空 retained，避免 ground 重開吃到舊 ID
           mqttPublish(topicPresence(id), {
             v: 1, kind: 'bye', raid: id, deviceId: id, ts: Date.now(), online: false
-          }, true);
-          mqttPublish(topicDev(id), {
-            v: 1, kind: 'bye', raid: id, deviceId: id, ts: Date.now()
           }, false);
+          mqttPublish(topicDev(id), {
+            v: 1, kind: 'bye', raid: id, deviceId: id, ts: Date.now(), online: false
+          }, false);
+          clearMqttRetain(id);
         }
         try { if (state.mqtt) state.mqtt.end(true); } catch (_) {}
         state.mqtt = null;
@@ -1286,10 +1296,8 @@
         state.mqtt = client;
         client.on('connect', () => {
           setLinkUi(true);
-          // 先清 broker 殘留 retained，再發不 retain 的 hello（避免 ground 一開吃到舊設備）
-          try {
-            state.mqtt.publish(topicPresence(id), '', { qos: 0, retain: true });
-          } catch (_) {}
+          // 清 presence＋device 的 retained，再發不 retain 的 hello／telemetry
+          clearMqttRetain(id);
           mqttPublish(topicPresence(id), {
             v: 1,
             kind: 'hello',

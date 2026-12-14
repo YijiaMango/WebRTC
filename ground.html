@@ -288,8 +288,8 @@
     (() => {
       const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
       const TOPIC_ROOT = 'yijia/sensorhub';
-      const STALE_MS = 5000;
-      const FRESH_MS = 8000; // 超過此年齡的 retained／舊包直接丟
+      const STALE_MS = 3000; // 無新包多久踢掉
+      const FRESH_MS = 3000; // 包太舊直接丟（雙保險；retained 另擋）
       const $ = (id) => document.getElementById(id);
 
       const hub = {
@@ -566,13 +566,17 @@
           client.subscribe(sub, { qos: 0 });
           if (!hub.td || hub.td.readyState !== WebSocket.OPEN) connectTd();
         });
-        client.on('message', (topic, buf) => {
+        client.on('message', (topic, buf, packet) => {
+          // broker retained 舊設備：一律不畫、不轉 TD（只吃即時包）
+          if (packet && packet.retain) return;
           let msg = null;
           try { msg = JSON.parse(buf.toString()); } catch (_) { return; }
           if (!msg || typeof msg !== 'object') return;
           const presence = /\/presence\//.test(topic);
           const gone = msg.kind === 'bye' || msg.online === false;
-          // retained 舊 hello／舊 telemetry：依 ts 丟棄，避免剛開就出現幽靈設備
+          // 純 presence hello 不建卡，等 telemetry；bye 仍處理
+          if (presence && !gone) return;
+          // 過舊即時包也丟（時鐘／重送）
           if (!gone) {
             const ts = Number(msg.ts);
             if (!Number.isFinite(ts) || ts <= 0 || (Date.now() - ts) > FRESH_MS) return;
