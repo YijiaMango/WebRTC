@@ -3784,22 +3784,94 @@
         }
       }
 
+      function scoreDeskCam(label) {
+        const s = String(label || '').toLowerCase();
+        let score = 0;
+        // USB／外接優先
+        if (/usb|uvc|external|logitech|c9|c92|c270|c920|c930|brio|razer|elgato|capture|webcam|camera/.test(s)) score += 100;
+        if (/usb\s*cam|usbcam|usb\s*video/.test(s)) score += 80;
+        // 筆電內建／虛擬通常不是要的
+        if (/integrated|built[\s-]?in|facetime|ishield|ir\s*camera|infrared|tof|depth|obs|virtual|manycam|snap|droidcam|ndi/.test(s)) score -= 60;
+        if (!s || s === 'camera' || s === 'video') score -= 10;
+        return score;
+      }
+
       async function openDeskWebcam(size) {
-        // 電腦沒有前後鏡 facingMode；直接要 Webcam，否則瀏覽器根本不彈相機權限
-        const attempts = [
-          { audio: false, video: { ...size } },
-          { audio: false, video: true }
-        ];
+        // 1) 先拿權限（否則 enumerate 沒 label）
+        let bootstrap = null;
         let lastErr = null;
-        for (const c of attempts) {
+        for (const c of [{ audio: false, video: true }, { audio: false, video: { ...size } }]) {
           try {
-            return await navigator.mediaDevices.getUserMedia(c);
+            bootstrap = await navigator.mediaDevices.getUserMedia(c);
+            break;
           } catch (err) {
             lastErr = err;
             if (err && err.name === 'NotAllowedError') throw err;
           }
         }
-        throw lastErr || new Error('無法取得 Webcam');
+        if (!bootstrap) throw lastErr || new Error('無法取得 Webcam 權限');
+
+        let bootId = null;
+        try { bootId = bootstrap.getVideoTracks()[0].getSettings().deviceId || null; } catch (_) {}
+
+        // 2) 枚舉全部 videoinput；USB／外接分數高，逐顆用 deviceId 開
+        let ranked = [];
+        try {
+          const all = await navigator.mediaDevices.enumerateDevices();
+          ranked = all
+            .filter((d) => d.kind === 'videoinput' && d.deviceId)
+            .map((d) => ({ id: d.deviceId, label: d.label || '', score: scoreDeskCam(d.label) }))
+            .sort((a, b) => b.score - a.score);
+        } catch (_) {}
+
+        const stopStream = (s) => {
+          if (!s) return;
+          s.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+        };
+
+        const tryOpen = async (deviceId) => {
+          for (const c of [
+            { audio: false, video: { deviceId: { exact: deviceId } } },
+            { audio: false, video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+            { audio: false, video: { deviceId } }
+          ]) {
+            try {
+              return await navigator.mediaDevices.getUserMedia(c);
+            } catch (err) {
+              if (err && err.name === 'NotAllowedError') throw err;
+              lastErr = err;
+            }
+          }
+          return null;
+        };
+
+        let chosen = null;
+        let label = '';
+        for (const d of ranked) {
+          // 已是 bootstrap 那顆且分數最高可用 → 直接用，別重開搶裝置
+          if (d.id === bootId && (!ranked[0] || d.id === ranked[0].id || d.score >= (ranked[0].score - 20))) {
+            chosen = bootstrap;
+            label = d.label;
+            break;
+          }
+          const stream = await tryOpen(d.id);
+          if (!stream) continue;
+          if (bootstrap && stream !== bootstrap) stopStream(bootstrap);
+          bootstrap = null;
+          chosen = stream;
+          label = d.label;
+          break;
+        }
+
+        if (!chosen) {
+          chosen = bootstrap;
+          try { label = chosen.getVideoTracks()[0].label || 'Webcam'; } catch (_) { label = 'Webcam'; }
+        }
+
+        log('Desk cam: ' + label + (ranked.length ? (' · ' + ranked.length + ' cams') : ''));
+        if ($('cameraInfo')) $('cameraInfo').textContent = label || 'ON';
+        toast('相機：' + (label || 'Webcam'), 'ok');
+        return chosen;
       }
 
       async function openCamMicDual() {
