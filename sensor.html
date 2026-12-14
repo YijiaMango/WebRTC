@@ -1777,12 +1777,19 @@
           h = t;
         }
         const ar = applyPreviewAspect(w || 3, h || 4, 'camera');
+        let zoom = null;
+        try {
+          if (settings.zoom != null) zoom = settings.zoom;
+          else if (track && track.getSettings) zoom = track.getSettings().zoom;
+        } catch (_) {}
         return {
           facingMode: settings.facingMode || facing,
           width: w || null,
           height: h || null,
           frameRate: settings.frameRate || null,
           label: track && track.label,
+          zoom: zoom != null ? zoom : null,
+          ultraWide: isUltraWideLabel(track && track.label),
           longEdge: state.longEdge || 512,
           aspect: ar
         };
@@ -1845,24 +1852,103 @@
         mountCameraFacing(stream, 'environment');
       }
 
+      function isUltraWideLabel(label) {
+        const s = String(label || '').toLowerCase();
+        return /ultra\s*wide|ultrawide|超廣|超广|uw\b|0\.5x|0,5x|wide\s*angle/.test(s);
+      }
+
+      function isTeleLabel(label) {
+        const s = String(label || '').toLowerCase();
+        return /tele|望遠|长焦|長焦|2x|3x|5x|periscope/.test(s);
+      }
+
+      async function preferWidestDeviceId(facing) {
+        try {
+          const { video } = await listMediaInputs();
+          if (!video || !video.length) return null;
+          // 已授權才有有意義的 label；挑超廣角、避開望遠
+          const scored = video.map((d) => {
+            let score = 0;
+            if (isUltraWideLabel(d.label)) score += 100;
+            if (isTeleLabel(d.label)) score -= 50;
+            if (facing === 'user' && /front|user|前置|自拍/.test(String(d.label).toLowerCase())) score += 20;
+            if (facing === 'environment' && /back|rear|environment|後置|后置/.test(String(d.label).toLowerCase())) score += 20;
+            return { id: d.id, score, label: d.label };
+          }).filter((d) => d.id && d.id !== 'default');
+          scored.sort((a, b) => b.score - a.score);
+          if (scored[0] && scored[0].score >= 100) return scored[0].id;
+          return null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      async function applyWidestZoom(stream) {
+        const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+        if (!track || typeof track.getCapabilities !== 'function') return null;
+        let caps = null;
+        try { caps = track.getCapabilities(); } catch (_) { return null; }
+        if (!caps || !caps.zoom) return null;
+        const zmin = typeof caps.zoom.min === 'number' ? caps.zoom.min : null;
+        if (zmin == null) return null;
+        try {
+          await track.applyConstraints({ advanced: [{ zoom: zmin }] });
+        } catch (_) {
+          try { await track.applyConstraints({ zoom: zmin }); } catch (__) { return null; }
+        }
+        return zmin;
+      }
+
       async function openFacingStream(facing, size) {
-        const attempts = [
+        // 先 facingMode 開一輪（拿權限＋label），再換超廣角 deviceId；最後 zoom 拉到 min
+        const basic = [
           { audio: false, video: { facingMode: { exact: facing }, ...size } },
           { audio: false, video: { facingMode: facing, ...size } },
           { audio: false, video: { facingMode: { ideal: facing }, ...size } },
           { audio: false, video: { facingMode: { ideal: facing } } },
           { audio: false, video: { facingMode: facing } }
         ];
+        let stream = null;
         let lastErr = null;
-        for (const c of attempts) {
+        for (const c of basic) {
           try {
-            return await navigator.mediaDevices.getUserMedia(c);
+            stream = await navigator.mediaDevices.getUserMedia(c);
+            break;
           } catch (err) {
             lastErr = err;
             if (err && err.name === 'NotAllowedError') throw err;
           }
         }
-        throw lastErr || new Error('無法取得' + (facing === 'user' ? '前置' : '後置'));
+        if (!stream) throw lastErr || new Error('無法取得' + (facing === 'user' ? '前置' : '後置'));
+
+        await applyWidestZoom(stream);
+        const wideId = await preferWidestDeviceId(facing);
+        let curId = null;
+        try {
+          curId = stream.getVideoTracks()[0].getSettings().deviceId;
+        } catch (_) {}
+        if (wideId && wideId !== curId) {
+          try {
+            const wide = await navigator.mediaDevices.getUserMedia({
+              audio: false,
+              video: { deviceId: { exact: wideId }, ...size }
+            });
+            await applyWidestZoom(wide);
+            stream.getTracks().forEach((t) => t.stop());
+            return wide;
+          } catch (_) {
+            try {
+              const wide = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: { deviceId: wideId }
+              });
+              await applyWidestZoom(wide);
+              stream.getTracks().forEach((t) => t.stop());
+              return wide;
+            } catch (__) {}
+          }
+        }
+        return stream;
       }
 
       function mountMic(stream, audioCtx) {
