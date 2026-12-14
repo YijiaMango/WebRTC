@@ -290,6 +290,7 @@
       const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
       const TOPIC_ROOT = 'yijia/sensorhub';
       const STALE_MS = 5000;
+      const FRESH_MS = 8000; // 超過此年齡的 retained／舊包直接丟
       const $ = (id) => document.getElementById(id);
 
       const hub = {
@@ -389,13 +390,21 @@
         const arText = ar
           ? `${ar.label || ((ar.width && ar.height) ? (ar.width + '×' + ar.height) : '—')}${ar.orientation ? ' · ' + ar.orientation : ''}`
           : '—';
-        const oneCam = (c, tag) => (c && c.width && c.height)
-          ? `${tag}${c.width}×${c.height}`
-          : (live['camera' + (tag === '後' ? 'Rear' : 'Front')] ? tag + 'ON' : null);
-        const camText = [oneCam(cams.environment, '後'), oneCam(cams.user, '前')].filter(Boolean).join(' · ')
-          || (cam && cam.width && cam.height
-            ? `${cam.width}×${cam.height}${cam.aspect && cam.aspect.label ? ' · ' + cam.aspect.label : ''}`
-            : '—');
+        const rear = cams.environment;
+        const front = cams.user;
+        const sameSize = rear && front && rear.width && front.width
+          && rear.width === front.width && rear.height === front.height;
+        // 前後同尺寸只寫一次
+        let camText = '—';
+        if (sameSize) {
+          camText = `${rear.width}×${rear.height}`;
+        } else {
+          const bits = [];
+          if (rear && rear.width && rear.height) bits.push(`後${rear.width}×${rear.height}`);
+          if (front && front.width && front.height) bits.push(`前${front.width}×${front.height}`);
+          if (bits.length) camText = bits.join(' · ');
+          else if (cam && cam.width && cam.height) camText = `${cam.width}×${cam.height}`;
+        }
         const camLive = live.cameraRear || live.cameraFront
           ? `${live.cameraRear ? '後' : ''}${live.cameraFront ? '前' : ''}`
           : (live.camera ? 'CAM' : '—');
@@ -536,6 +545,10 @@
         try { if (hub.mqtt) hub.mqtt.end(true); } catch (_) {}
         hub.mqtt = null;
         hub.listening = true;
+        // 開機清空，不要把上次／retained 舊設備先畫出來
+        hub.devices = Object.create(null);
+        hub.order = [];
+        renderDevices();
         connectTd(); // 不等 MQTT，立刻握手 TD
         $('mqttState').textContent = 'MQTT …';
         setDot('mqttDot', false, true);
@@ -560,6 +573,11 @@
           if (!msg || typeof msg !== 'object') return;
           const presence = /\/presence\//.test(topic);
           const gone = msg.kind === 'bye' || msg.online === false;
+          // retained 舊 hello／舊 telemetry：依 ts 丟棄，避免剛開就出現幽靈設備
+          if (!gone) {
+            const ts = Number(msg.ts);
+            if (!Number.isFinite(ts) || ts <= 0 || (Date.now() - ts) > FRESH_MS) return;
+          }
           const dev = upsertDevice(msg, presence);
           if (!gone && !presence && dev) {
             // 原包轉發 + 便捷扁平欄（TD 可直接吃）

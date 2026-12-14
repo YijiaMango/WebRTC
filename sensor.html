@@ -1194,6 +1194,10 @@
         state.mqtt = client;
         client.on('connect', () => {
           setLinkUi(true);
+          // 先清 broker 殘留 retained，再發不 retain 的 hello（避免 ground 一開吃到舊設備）
+          try {
+            state.mqtt.publish(topicPresence(id), '', { qos: 0, retain: true });
+          } catch (_) {}
           mqttPublish(topicPresence(id), {
             v: 1,
             kind: 'hello',
@@ -1204,7 +1208,7 @@
             label: (state.deviceProbe && (state.deviceProbe.model || state.deviceProbe.browser)) || id,
             device: state.deviceProbe || null,
             data: { aspect: deviceAspectInfo(), screen: deviceAspectInfo() }
-          }, true);
+          }, false);
           uplink(true);
           log('Link connected id=' + id);
           toast('已上報 RAID ' + id, 'ok');
