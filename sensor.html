@@ -642,6 +642,10 @@
 
       <section class="panel params">
         <h2>訊號 <span class="sub"><span id="oscRate">—</span> · <span id="motionHz">—</span></span></h2>
+        <div class="gauge">
+          <div class="gauge-head"><span>麥克</span><b id="micValue">—</b></div>
+          <div class="slider-track"><div class="slider-fill" id="micMeter"></div></div>
+        </div>
         <div class="readings" id="motionGauges">
           <div class="gauge"><div class="gauge-head"><span>偏航</span><b id="alpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAlpha"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>俯仰</span><b id="beta">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barBeta"></div></div></div>
@@ -661,10 +665,6 @@
         <div class="gauge">
           <div class="gauge-head"><span>羅盤</span><b id="compass">—</b></div>
           <div class="slider-track"><div class="slider-fill" id="barCompass"></div></div>
-        </div>
-        <div class="gauge">
-          <div class="gauge-head"><span>麥克</span><b id="micValue">—</b></div>
-          <div class="slider-track"><div class="slider-fill" id="micMeter"></div></div>
         </div>
         <div class="readings cols3">
           <div class="gauge"><div class="gauge-head"><span>緯度</span><b id="lat">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barLat"></div></div></div>
