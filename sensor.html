@@ -290,10 +290,6 @@
       letter-spacing: 0.04em;
       white-space: nowrap;
     }
-    .btn.vib.batt {
-      flex: 0 0 auto;
-      padding-inline: 8px;
-    }
     select {
       background: #12100e;
       color: var(--ink);
@@ -480,11 +476,17 @@
     .kv .k { color: var(--stage-500); }
     .kv .v {
       text-align: right;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      overflow: visible;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       font-variant-numeric: tabular-nums;
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      line-height: 1.25;
+    }
+    .textpane > .kv {
+      overflow: visible;
+      align-content: start;
     }
     #apiList {
       grid-template-columns: auto minmax(0, 1fr);
@@ -649,10 +651,6 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h3l2-6 3 12 3-9 2 5h7"/><path d="M20 7v10M22 9v6"/></svg>
             <span class="lbl">長震</span>
           </button>
-          <button type="button" class="btn vib batt hit" id="batteryRefresh" title="電池">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M19 10h2v4h-2"/><path d="M7 10v4M11 10v4"/></svg>
-            <span class="lbl">電量</span>
-          </button>
         </div>
       </section>
 
@@ -665,6 +663,7 @@
           <span class="k">瀏覽器</span><span class="v" id="browser">—</span>
           <span class="k">網路</span><span class="v" id="network">—</span>
           <span class="k">螢幕</span><span class="v" id="screenInfo">—</span>
+          <span class="k">電量</span><span class="v" id="battInfo">—</span>
           <span class="k">震動</span><span class="v" id="vibSupport">—</span>
           <span class="k">分享</span><span class="v" id="screenInfo2">—</span>
         </div>
@@ -2383,9 +2382,22 @@
         uplink();
       }
 
-      // 電池狀態
+      function paintBattery() {
+        const el = $('battInfo');
+        if (!el) return;
+        const b = state.data && state.data.battery;
+        if (!b || b.level == null) {
+          el.textContent = '—';
+          return;
+        }
+        const pct = Math.round(Number(b.level) * 100);
+        el.textContent = pct + '%' + (b.charging ? ' · 充電中' : '');
+      }
+
+      // 電池狀態（左 DEV 直接顯示，不需按鈕）
       async function battery(showFeedback = false) {
         if (typeof navigator.getBattery !== 'function') {
+          if ($('battInfo')) $('battInfo').textContent = '不支援';
           log('Battery API unavailable');
           if (showFeedback) toast('此瀏覽器不支援 Battery API', 'err');
           return;
@@ -2398,6 +2410,32 @@
             chargingTime: b.chargingTime,
             dischargingTime: b.dischargingTime
           };
+          if (!b._hubBound) {
+            b._hubBound = true;
+            b.addEventListener('levelchange', () => {
+              state.data.battery = {
+                level: b.level,
+                charging: b.charging,
+                chargingTime: b.chargingTime,
+                dischargingTime: b.dischargingTime
+              };
+              paintBattery();
+              renderPowerInfo();
+              uplink(true);
+            });
+            b.addEventListener('chargingchange', () => {
+              state.data.battery = {
+                level: b.level,
+                charging: b.charging,
+                chargingTime: b.chargingTime,
+                dischargingTime: b.dischargingTime
+              };
+              paintBattery();
+              renderPowerInfo();
+              uplink(true);
+            });
+          }
+          paintBattery();
           renderPowerInfo();
           packet(true);
           if (showFeedback) {
@@ -2405,6 +2443,7 @@
             toast('電池電量：' + Math.round(b.level * 100) + '%', 'ok');
           }
         } catch (e) {
+          if ($('battInfo')) $('battInfo').textContent = '讀取失敗';
           log('Battery: ' + e.message);
           if (showFeedback) toast('電池讀取失敗：' + e.message, 'err');
         }
@@ -2703,7 +2742,6 @@
         on('vibShort', () => vibrate(80));
         on('vibDouble', () => vibrate([70, 80, 70]));
         on('vibLong', () => vibrate(400));
-        on('batteryRefresh', () => battery(true));
         on('stopAll', stopAll);
         // ?edge=720 或 ?long=720 → 自動模式長邊 ideal
         try {
