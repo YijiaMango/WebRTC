@@ -48,17 +48,6 @@ _NUM_PRIORITY = [
 	'ts',
 ]
 
-# 輸出自動輕濾（指數平滑）；越小越滑
-FILTER_ALPHA = 0.18
-_WRAP360 = frozenset(('alpha', 'compass', 'absAlpha', 'gpsHeading'))
-_NO_FILTER = frozenset((
-	'ts', 'raid', 'deviceId', 'label',
-	'charging', 'torch', 'cameraRear', 'cameraFront',
-	'screenW', 'screenH', 'camW', 'camH',
-	'camRearW', 'camRearH', 'camFrontW', 'camFrontH',
-	'liveCam', 'liveMic', 'liveMotion', 'liveGps', 'liveLink', 'liveArmed',
-))
-
 _lock = threading.Lock()
 _latest = {}
 _dirty = False
@@ -73,8 +62,7 @@ _http_thread = None
 _ground_html = None
 _mqtt_js = None
 _script_path = None
-_filt = {}  # (raid, key) -> smoothed float
-# sensor_num 固定通道 + hold（缺值用上次，通道數永遠固定）
+# sensor_num 固定通道 + hold（缺值用上次，通道數永遠固定；無 FILTER）
 _num_hold = {}  # name -> last float
 
 
@@ -98,45 +86,6 @@ def _ensure_table(scriptOp, name):
 
 def _is_num(v):
 	return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
-def _filter_val(did, key, v):
-	"""對連續感測值輕微平滑；角度走最短弧。"""
-	if not _is_num(v):
-		return v
-	key = str(key)
-	if key in _NO_FILTER:
-		return float(v)
-	v = float(v)
-	fk = (str(did), key)
-	prev = _filt.get(fk)
-	if prev is None:
-		_filt[fk] = v
-		return v
-	if key in _WRAP360:
-		d = v - prev
-		while d > 180.0:
-			d -= 360.0
-		while d < -180.0:
-			d += 360.0
-		out = prev + FILTER_ALPHA * d
-		out %= 360.0
-		if out < 0:
-			out += 360.0
-	else:
-		out = prev + FILTER_ALPHA * (v - prev)
-	_filt[fk] = out
-	return out
-
-
-def _clear_filt(did=None):
-	if did is None:
-		_filt.clear()
-		return
-	did = str(did)
-	for k in list(_filt.keys()):
-		if k[0] == did:
-			_filt.pop(k, None)
 
 
 def _reset_schema():
@@ -290,17 +239,17 @@ def _flush_tables(scriptOp):
 		_dirty = False
 
 	primary_id, primary_flat = _pick_primary(rows)
-	smoothed = {}
+	out = {}
 	if primary_id is not None:
 		for k in _NUM_PRIORITY:
 			v = primary_flat.get(k)
 			if isinstance(v, bool):
-				smoothed[k] = 1.0 if v else 0.0
+				out[k] = 1.0 if v else 0.0
 			elif _is_num(v):
-				smoothed[k] = _filter_val(primary_id, k, v)
+				out[k] = float(v)
 			elif k == 'ts' and v is not None and v != '':
 				try:
-					smoothed[k] = float(v)
+					out[k] = float(v)
 				except Exception:
 					pass
 
@@ -308,7 +257,7 @@ def _flush_tables(scriptOp):
 		scriptOp.store('latest', {k: v for k, v in rows})
 		scriptOp.store('deviceIds', [k for k, _ in rows])
 		scriptOp.store('primary', primary_id)
-		scriptOp.store('flat', smoothed)
+		scriptOp.store('flat', out)
 		with _lock:
 			fp = dict(_frame_paths)
 		scriptOp.store('frameRear', fp.get('rear', ''))
@@ -316,13 +265,13 @@ def _flush_tables(scriptOp):
 	except Exception:
 		pass
 
-	# sensor_num：通道數永遠 = len(_NUM_PRIORITY)，缺值用 hold／0
+	# sensor_num：通道數永遠 = len(_NUM_PRIORITY)，缺值用 hold／0；原始值無 FILTER
 	tnum = _ensure_table(scriptOp, TABLE_NUM)
 	tnum.clear()
 	tnum.appendRow(['name', 'value'])
 	for k in _NUM_PRIORITY:
-		if k in smoothed and _is_num(smoothed[k]):
-			v = float(smoothed[k])
+		if k in out and _is_num(out[k]):
+			v = float(out[k])
 			_num_hold[k] = v
 		else:
 			v = _num_hold.get(k, 0.0)
@@ -404,7 +353,6 @@ def _ingest(obj):
 	with _lock:
 		if obj.get('kind') in ('device-offline', 'bye') or obj.get('online') is False:
 			_latest.pop(did, None)
-			_clear_filt(did)
 		else:
 			# 合併：保留舊巢狀，新包覆蓋（避免偶發缺欄把資料洗掉）
 			prev = _latest.get(did) or {}
@@ -815,7 +763,6 @@ def onPulse(par):
 		return
 	global _ground_html, _ground_mtime, _ground_path, _mqtt_js
 	_stop_servers()
-	_clear_filt()
 	_reset_schema()
 	_ground_html = None
 	_ground_mtime = None
