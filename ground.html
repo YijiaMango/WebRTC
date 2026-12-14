@@ -263,11 +263,7 @@
 
     <div class="grid">
       <aside class="panel">
-        <h2>握手 / 轉發 <span class="sub" id="roomLabel">room —</span></h2>
-        <div class="field">
-          <label for="room">房間</label>
-          <input id="room" maxlength="8" spellcheck="false" value="321">
-        </div>
+        <h2>握手 / 轉發 <span class="sub">by device IID</span></h2>
         <div class="field">
           <label for="tdUrl">TD WS</label>
           <input id="tdUrl" spellcheck="false" value="ws://127.0.0.1:9988">
@@ -284,8 +280,8 @@
         </div>
         <p class="hint">
           1. TD：WebSocket DAT → Active On、Server 模式、Port <code>9988</code><br>
-          2. 本機開此頁，房間碼與手機相同，按「開始接收」<br>
-          3. 手機 <code>sensor.html</code> 按「啟動」自動上報<br>
+          2. 本機開此頁按「開始接收」——依手機 IID 自動分設備<br>
+          3. 手機 <code>sensor.html</code> 按「啟動」自動上報（每台固定 IID）<br>
           4. 本頁把每包 JSON 一行轉到 TD；也可讀 <code>window.YijiaGroundHub</code>
         </p>
         <h2>協定</h2>
@@ -295,7 +291,7 @@
       <section class="panel">
         <h2>DEVICES <span class="sub" id="devSub">等待連線</span></h2>
         <div class="devices" id="devices">
-          <div class="empty" id="empty">尚未有設備。手機開 SensorHub，同一房間碼啟動即可。</div>
+          <div class="empty" id="empty">尚未有設備。手機開 SensorHub 按啟動，IID 會自動出現。</div>
         </div>
       </section>
     </div>
@@ -310,7 +306,6 @@
       const $ = (id) => document.getElementById(id);
 
       const hub = {
-        room: '321',
         mqtt: null,
         td: null,
         devices: Object.create(null),
@@ -322,12 +317,12 @@
 
       $('proto').textContent = [
         'Broker  ' + MQTT_URL,
-        'Sub     ' + TOPIC_ROOT + '/{room}/#',
-        'Dev     ' + TOPIC_ROOT + '/{room}/dev/{deviceId}',
-        'Pres    ' + TOPIC_ROOT + '/{room}/presence/{deviceId}',
+        'Sub     ' + TOPIC_ROOT + '/#',
+        'Dev     ' + TOPIC_ROOT + '/dev/{deviceId}',
+        'Pres    ' + TOPIC_ROOT + '/presence/{deviceId}',
         '',
         'envelope =',
-        '{ v, kind: hello|telemetry|bye, room, deviceId, label, ts, live, data }',
+        '{ v, kind: hello|telemetry|bye, deviceId, label, ts, live, data }',
         '',
         'TD 收到：一行 JSON（UTF-8 text frame）',
         '也可輪詢 window.YijiaGroundHub.devices'
@@ -337,15 +332,6 @@
         const el = $(id);
         if (!el) return;
         el.className = 'dot' + (on ? ' on' : warn ? ' warn' : '');
-      }
-
-      function readRoom() {
-        let room = ($('room').value || '321').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-        if (!room) room = '321';
-        hub.room = room;
-        $('room').value = room;
-        $('roomLabel').textContent = 'room ' + room;
-        return room;
       }
 
       function fmt(v, n = 1) {
@@ -398,7 +384,7 @@
 
         const root = $('devices');
         if (!list.length) {
-          root.innerHTML = '<div class="empty" id="empty">尚未有設備。手機開 SensorHub，同一房間碼啟動即可。</div>';
+          root.innerHTML = '<div class="empty" id="empty">尚未有設備。手機開 SensorHub 按啟動，IID 會自動出現。</div>';
           return;
         }
         root.innerHTML = list.map((d) => {
@@ -455,7 +441,7 @@
         ws.addEventListener('open', () => {
           setDot('tdDot', true);
           $('tdState').textContent = 'TD ON';
-          forwardTd({ v: 1, kind: 'ground', room: hub.room, ts: Date.now(), event: 'td-open' });
+          forwardTd({ v: 1, kind: 'ground', ts: Date.now(), event: 'td-open' });
         });
         ws.addEventListener('close', () => {
           if (hub.td === ws) {
@@ -487,7 +473,6 @@
           $('mqttState').textContent = 'MQTT lib missing';
           return;
         }
-        const room = readRoom();
         stopAll();
         hub.listening = true;
         $('mqttState').textContent = 'MQTT …';
@@ -500,7 +485,7 @@
           keepalive: 30
         });
         hub.mqtt = client;
-        const sub = `${TOPIC_ROOT}/${room}/#`;
+        const sub = `${TOPIC_ROOT}/#`;
         client.on('connect', () => {
           setDot('mqttDot', true);
           $('mqttState').textContent = 'MQTT ON';
@@ -511,13 +496,13 @@
           let msg = null;
           try { msg = JSON.parse(buf.toString()); } catch (_) { return; }
           if (!msg || typeof msg !== 'object') return;
+          // 舊版帶 room 的主題也吃；主要靠 payload.deviceId
           const presence = /\/presence\//.test(topic);
           const dev = upsertDevice(msg, presence);
           if (msg.kind !== 'bye' && !presence) {
             forwardTd({
               v: 1,
               kind: 'device',
-              room,
               topic,
               deviceId: msg.deviceId,
               label: (dev && dev.label) || msg.label,
@@ -530,7 +515,6 @@
             forwardTd({
               v: 1,
               kind: 'device-offline',
-              room,
               deviceId: msg.deviceId,
               ts: Date.now()
             });
@@ -550,19 +534,15 @@
 
       function boot() {
         const q = new URLSearchParams(location.search);
-        if (q.get('room')) $('room').value = q.get('room');
         if (q.get('td')) $('tdUrl').value = q.get('td');
-        readRoom();
         $('listen').addEventListener('click', listen);
         $('stop').addEventListener('click', stopAll);
         $('tdConnect').addEventListener('click', connectTd);
-        $('room').addEventListener('change', readRoom);
         setInterval(() => {
           prune();
           $('nRate').textContent = String(hub.fwdWindow);
           hub.fwdWindow = 0;
         }, 1000);
-        // URL ?auto=1 自動聽
         if (q.get('auto') === '1') listen();
       }
 

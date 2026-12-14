@@ -581,9 +581,7 @@
       <section class="panel hit">
         <h2>LINK <span class="sub link-status"><i class="dot" id="linkDot"></i> <b id="linkState" class="off">OFF</b></span></h2>
         <div class="link-grid">
-          <label for="roomCode">房間</label>
-          <input class="hit" id="roomCode" maxlength="8" spellcheck="false" autocomplete="off" inputmode="text" value="321">
-          <label>設備碼</label>
+          <label>設備 IID</label>
           <div class="ro" id="deviceId">—</div>
           <label>主題</label>
           <div class="ro" id="linkTopic">—</div>
@@ -591,12 +589,12 @@
         <div class="link-actions">
           <button type="button" class="btn primary hit" id="linkConnect">連線上報</button>
           <button type="button" class="btn stop hit" id="linkDisconnect">斷線</button>
-          <button type="button" class="btn hit" id="copyDeviceId">複製設備碼</button>
+          <button type="button" class="btn hit" id="copyDeviceId">複製 IID</button>
           <a class="btn hit" id="groundLink" href="./ground.html" target="_blank" rel="noopener">地端 HUB</a>
         </div>
         <p class="link-hint" id="linkHint">
-          手機用同一房間碼上報 → 地端 <code>ground.html</code> 收多機 → 轉發到本機 TD WebSocket。
-          協定：MQTT <code>yijia/sensorhub/{room}/dev/{deviceId}</code>
+          每台手機固定 IID 上報 → 地端 <code>ground.html</code> 依 IID 分設備 → 轉本機 TD。
+          協定：MQTT <code>yijia/sensorhub/dev/{deviceId}</code>
         </p>
       </section>
     </div>
@@ -620,7 +618,6 @@
       const MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
       const TOPIC_ROOT = 'yijia/sensorhub';
       const LS_DEVICE = 'yijia.sensor.deviceId';
-      const LS_ROOM = 'yijia.sensor.room';
 
       const state = {
         motion: false,
@@ -643,7 +640,6 @@
         deviceProbe: {},
         filt: Object.create(null),
         deviceId: '',
-        room: '321',
         mqtt: null,
         linkOn: false
       };
@@ -733,25 +729,15 @@
         return state.deviceId;
       }
 
-      function readRoom() {
-        const el = $('roomCode');
-        let room = (el && el.value || state.room || '321').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-        if (!room) room = '321';
-        state.room = room;
-        if (el && el.value !== room) el.value = room;
-        try { localStorage.setItem(LS_ROOM, room); } catch (_) {}
-        return room;
+      function topicDev(id) {
+        return `${TOPIC_ROOT}/dev/${id}`;
       }
 
-      function topicDev(room, id) {
-        return `${TOPIC_ROOT}/${room}/dev/${id}`;
+      function topicPresence(id) {
+        return `${TOPIC_ROOT}/presence/${id}`;
       }
 
-      function topicPresence(room, id) {
-        return `${TOPIC_ROOT}/${room}/presence/${id}`;
-      }
-
-      function setLinkUi(on, detail) {
+      function setLinkUi(on) {
         state.linkOn = !!on;
         const dot = $('linkDot');
         const st = $('linkState');
@@ -760,17 +746,9 @@
           st.textContent = on ? 'ON' : 'OFF';
           st.className = on ? 'on' : 'off';
         }
-        const room = state.room || readRoom();
         const id = state.deviceId || ensureDeviceId();
-        if ($('linkTopic')) $('linkTopic').textContent = topicDev(room, id);
-        if ($('groundLink')) {
-          const u = new URL('./ground.html', location.href);
-          u.searchParams.set('room', room);
-          $('groundLink').href = u.pathname + u.search + u.hash;
-        }
-        if (detail && $('linkHint')) {
-          // keep base hint; toast for detail
-        }
+        if ($('linkTopic')) $('linkTopic').textContent = topicDev(id);
+        if ($('groundLink')) $('groundLink').href = new URL('./ground.html', location.href).href;
       }
 
       function slimPayload() {
@@ -779,7 +757,6 @@
         return {
           v: 1,
           kind: 'telemetry',
-          room: state.room,
           deviceId: state.deviceId,
           label: probe.model || probe.androidModel || probe.browser || state.deviceId,
           ts: Date.now(),
@@ -829,20 +806,17 @@
         const now = performance.now();
         if (!force && now - state.lastUplink < 80) return;
         state.lastUplink = now;
-        const room = state.room;
-        const id = state.deviceId;
-        mqttPublish(topicDev(room, id), slimPayload(), false);
+        mqttPublish(topicDev(state.deviceId), slimPayload(), false);
       }
 
       function linkDisconnect(silent = false) {
-        const room = state.room || readRoom();
         const id = state.deviceId || ensureDeviceId();
         if (state.mqtt && state.linkOn) {
-          mqttPublish(topicPresence(room, id), {
-            v: 1, kind: 'bye', room, deviceId: id, ts: Date.now(), online: false
+          mqttPublish(topicPresence(id), {
+            v: 1, kind: 'bye', deviceId: id, ts: Date.now(), online: false
           }, true);
-          mqttPublish(topicDev(room, id), {
-            v: 1, kind: 'bye', room, deviceId: id, ts: Date.now()
+          mqttPublish(topicDev(id), {
+            v: 1, kind: 'bye', deviceId: id, ts: Date.now()
           }, false);
         }
         try { if (state.mqtt) state.mqtt.end(true); } catch (_) {}
@@ -863,13 +837,11 @@
           toast('需要 HTTPS 才能上報', 'err');
           return;
         }
-        ensureDeviceId();
-        const room = readRoom();
-        const id = state.deviceId;
+        const id = ensureDeviceId();
         linkDisconnect(true);
         setLinkUi(false);
         if ($('linkState')) $('linkState').textContent = '…';
-        toast('正在連線房間 ' + room + '…');
+        toast('正在以 IID ' + id + ' 上報…');
         const client = mqtt.connect(MQTT_URL, {
           clientId: 'sensor_' + id + '_' + Math.random().toString(16).slice(2, 8),
           clean: true,
@@ -880,10 +852,9 @@
         state.mqtt = client;
         client.on('connect', () => {
           setLinkUi(true);
-          mqttPublish(topicPresence(room, id), {
+          mqttPublish(topicPresence(id), {
             v: 1,
             kind: 'hello',
-            room,
             deviceId: id,
             ts: Date.now(),
             online: true,
@@ -891,8 +862,8 @@
             device: state.deviceProbe || null
           }, true);
           uplink(true);
-          log('Link connected room=' + room + ' id=' + id);
-          toast('已連上房間 ' + room, 'ok');
+          log('Link connected id=' + id);
+          toast('已上報 IID ' + id, 'ok');
         });
         client.on('reconnect', () => {
           if ($('linkState')) $('linkState').textContent = '…';
@@ -910,7 +881,6 @@
       function packet(force = false) {
         state.data.timestamp = Date.now();
         state.data.deviceId = state.deviceId || ensureDeviceId();
-        state.data.room = state.room || readRoom();
         const now = performance.now();
         if (!force && now - state.lastPacketRender < 120) {
           uplink(false);
@@ -2297,14 +2267,14 @@
 
           try { await battery(false); } catch (_) {}
           scan();
-          // 感測啟動後自動握手上報（同一房間給地端／TD 收）
+          // 感測啟動後自動以設備 IID 上報給地端／TD
           try { linkConnect(); } catch (e) { fails.push('上報：' + ((e && e.message) || e)); }
           if (fails.length) {
             log(fails.join(' | '));
             toast(fails.join('；'), fails.some((f) => /相機/.test(f)) ? 'err' : 'info');
           } else {
             log('全部啟動');
-            toast('感測已啟動，正在上報房間 ' + state.room, 'ok');
+            toast('感測已啟動，IID ' + state.deviceId, 'ok');
           }
         } catch (e) {
           log('startAll: ' + (e && e.message));
@@ -2344,27 +2314,8 @@
         on('copy', () => copyText(JSON.stringify(state.data, null, 2), '已複製狀態 JSON'));
         on('linkConnect', linkConnect);
         on('linkDisconnect', () => linkDisconnect(false));
-        on('copyDeviceId', () => copyText(state.deviceId || ensureDeviceId(), '已複製設備碼'));
-        const roomEl = $('roomCode');
-        if (roomEl) {
-          try {
-            const saved = localStorage.getItem(LS_ROOM);
-            if (saved) roomEl.value = saved;
-          } catch (_) {}
-          const q = new URLSearchParams(location.search).get('room');
-          if (q) roomEl.value = q;
-          roomEl.addEventListener('change', () => { readRoom(); setLinkUi(state.linkOn); });
-          roomEl.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              readRoom();
-              if (state.linkOn) linkConnect();
-              else setLinkUi(false);
-            }
-          });
-        }
+        on('copyDeviceId', () => copyText(state.deviceId || ensureDeviceId(), '已複製 IID'));
         ensureDeviceId();
-        readRoom();
         setLinkUi(false);
         window.addEventListener('beforeunload', () => linkDisconnect(true));
 
