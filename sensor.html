@@ -148,9 +148,9 @@
     .main {
       min-height: 0;
       display: grid;
-      /* 三欄：CAM/DEV=1–2，LIVE=3，flags=1–3 */
+      /* 三欄：CAM/DEV=1–2，LIVE=3，flags=1–3；CAM 列高跟鏡頭比例 */
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr);
-      grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+      grid-template-rows: auto minmax(0, 1fr) auto;
       gap: 4px;
     }
     .panel {
@@ -192,9 +192,9 @@
       grid-column: 1 / 3;
       grid-row: 1;
       position: relative;
-      align-self: stretch;
+      align-self: start;
       width: 100%;
-      height: 100%;
+      height: fit-content;
       min-height: 0;
       justify-content: flex-start;
       gap: 4px;
@@ -220,17 +220,17 @@
     }
     .previewbox {
       position: relative;
-      flex: 1 1 auto;
+      flex: 0 0 auto;
       align-self: stretch;
       width: 100%;
       min-height: 0;
-      height: 100%;
+      height: auto;
       display: grid;
-      /* 左右跨欄兩個畫面（單鏡頭時也佔滿） */
+      /* 左右兩個畫面；欄高＝鏡頭比例 → 無黑邊、不裁切 */
       grid-template-columns: 1fr 1fr;
       gap: 4px;
       border-radius: 8px;
-      overflow: hidden;
+      overflow: visible;
       background: transparent;
     }
     .previewbox:not(.dual) {
@@ -242,7 +242,9 @@
     .previewbox > .cam-slot {
       position: relative;
       min-width: 0;
-      min-height: 0;
+      width: 100%;
+      height: auto;
+      aspect-ratio: var(--cam-ar, 3 / 4);
       border-radius: 8px;
       overflow: hidden;
       background: #0a0908;
@@ -251,8 +253,8 @@
     .previewbox > .cam-slot > video {
       width: 100%;
       height: 100%;
-      /* 原比例，不裁切 */
-      object-fit: contain;
+      /* 框比例＝鏡頭 → cover＝滿框且不裁 */
+      object-fit: cover;
       object-position: center;
       display: block;
       background: #0a0908;
