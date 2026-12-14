@@ -184,6 +184,10 @@
       color: var(--stage-500);
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
       font-size: 9px;
+      text-align: right;
+      white-space: pre-line;
+      line-height: 1.2;
+      max-width: 72%;
     }
     .cam {
       grid-column: 1;
@@ -587,7 +591,7 @@
 
     <div class="main">
       <section class="panel cam">
-        <h2>CAM <span class="sub" id="cameraInfo">off</span></h2>
+        <h2>CAM <span class="sub" id="cameraInfo">—</span></h2>
         <div class="previewbox" id="previewBox">
           <video id="cameraVideoRear" autoplay playsinline webkit-playsinline muted class="hidden"></video>
           <video id="cameraVideoFront" autoplay playsinline webkit-playsinline muted class="hidden"></video>
@@ -716,7 +720,21 @@
         longEdge: 512, // ?edge= / ?long= 可覆寫
         camAr: null,   // 正反鏡頭共用預覽比例
         starting: false,
-        armed: false   // 已啟動；點任意處只觸發一次直到停止
+        armed: false,  // 已啟動；點任意處只觸發一次直到停止
+        camStats: {
+          rearFrames: 0,
+          frontFrames: 0,
+          rearFps: 0,
+          frontFps: 0,
+          uplinkCount: 0,
+          uplinkBytes: 0,
+          uplinkHz: 0,
+          uplinkKbps: 0,
+          lastTick: 0,
+          timer: null,
+          rvfcRear: null,
+          rvfcFront: null
+        }
       };
 
       // 陀螺儀／姿態 EMA；wrap360 處理 α 跨 0°
@@ -1023,7 +1041,12 @@
       function mqttPublish(topic, obj, retain = false) {
         if (!state.mqtt || !state.linkOn) return false;
         try {
-          state.mqtt.publish(topic, JSON.stringify(obj), { qos: 0, retain: !!retain });
+          const body = JSON.stringify(obj);
+          state.mqtt.publish(topic, body, { qos: 0, retain: !!retain });
+          if (obj && obj.kind === 'telemetry') {
+            state.camStats.uplinkCount += 1;
+            state.camStats.uplinkBytes += body.length;
+          }
           return true;
         } catch (e) {
           log('MQTT publish: ' + ((e && e.message) || e));
@@ -1037,6 +1060,88 @@
         if (!force && now - state.lastUplink < 80) return;
         state.lastUplink = now;
         mqttPublish(topicDev(state.deviceId), slimPayload(), false);
+      }
+
+      function paintCamInfo() {
+        const el = $('cameraInfo');
+        if (!el) return;
+        const rear = state.data && state.data.cameras && state.data.cameras.environment;
+        const front = state.data && state.data.cameras && state.data.cameras.user;
+        const one = (c, fps) => {
+          if (!c || !c.width || !c.height) return null;
+          const f = fps > 0 ? Math.round(fps) : (c.frameRate != null ? Math.round(c.frameRate) : null);
+          return `${c.width}×${c.height}${f != null ? '@' + f : ''}`;
+        };
+        const parts = [];
+        const r = one(rear, state.camStats.rearFps);
+        const f = one(front, state.camStats.frontFps);
+        if (r && f) parts.push(r, f);
+        else if (r || f) parts.push(r || f);
+        if (state.camStats.uplinkHz > 0) parts.push(state.camStats.uplinkHz + 'Hz');
+        if (state.camStats.uplinkKbps > 0) parts.push(state.camStats.uplinkKbps + 'kB/s');
+        el.textContent = parts.length ? parts.join(' · ') : '—';
+      }
+
+      function tickCamStats() {
+        const s = state.camStats;
+        const now = performance.now();
+        if (!s.lastTick) s.lastTick = now;
+        const dt = (now - s.lastTick) / 1000;
+        if (dt >= 0.9) {
+          s.rearFps = s.rearFrames / dt;
+          s.frontFps = s.frontFrames / dt;
+          s.uplinkHz = Math.round(s.uplinkCount / dt);
+          s.uplinkKbps = Math.round((s.uplinkBytes / 1024) / dt * 10) / 10;
+          s.rearFrames = 0;
+          s.frontFrames = 0;
+          s.uplinkCount = 0;
+          s.uplinkBytes = 0;
+          s.lastTick = now;
+          paintCamInfo();
+        }
+      }
+
+      function bindCamFps(video, which) {
+        const s = state.camStats;
+        const key = which === 'front' ? 'rvfcFront' : 'rvfcRear';
+        if (s[key] && video.cancelVideoFrameCallback) {
+          try { video.cancelVideoFrameCallback(s[key]); } catch (_) {}
+          s[key] = null;
+        }
+        if (!video) return;
+        const bump = () => {
+          if (which === 'front') s.frontFrames += 1;
+          else s.rearFrames += 1;
+        };
+        if (typeof video.requestVideoFrameCallback === 'function') {
+          const loop = () => {
+            bump();
+            s[key] = video.requestVideoFrameCallback(loop);
+          };
+          s[key] = video.requestVideoFrameCallback(loop);
+        } else {
+          // fallback：用 timeupdate 粗估
+          const onTime = () => bump();
+          video.removeEventListener('timeupdate', video._camFpsHandler || (() => {}));
+          video._camFpsHandler = onTime;
+          video.addEventListener('timeupdate', onTime);
+        }
+        if (!s.timer) s.timer = setInterval(tickCamStats, 500);
+      }
+
+      function unbindCamFps(which) {
+        const s = state.camStats;
+        const key = which === 'front' ? 'rvfcFront' : 'rvfcRear';
+        const vidId = which === 'front' ? 'cameraVideoFront' : 'cameraVideoRear';
+        const video = $(vidId);
+        if (s[key] && video && video.cancelVideoFrameCallback) {
+          try { video.cancelVideoFrameCallback(s[key]); } catch (_) {}
+        }
+        s[key] = null;
+        if (video && video._camFpsHandler) {
+          video.removeEventListener('timeupdate', video._camFpsHandler);
+          video._camFpsHandler = null;
+        }
       }
 
       function linkDisconnect(silent = false) {
@@ -1931,15 +2036,13 @@
         const front = state.data && state.data.cameras && state.data.cameras.user;
         const hasRear = !!(state.cameraRear || rear);
         const hasFront = !!(state.cameraFront || front);
-        if ($('cameraInfo')) {
-          $('cameraInfo').textContent = hasRear && hasFront ? '後+前' : (hasRear || hasFront ? 'on' : 'off');
-        }
         const box = $('previewBox') || document.querySelector('.previewbox');
         if (box) box.classList.toggle('dual', hasRear && hasFront);
         syncUnifiedCamAspect();
         // 相容：主 camera = 後優先
         state.data.camera = rear || front || null;
         state.camera = state.cameraRear || state.cameraFront || null;
+        paintCamInfo();
       }
 
       function mountCameraFacing(stream, facing) {
@@ -1975,6 +2078,7 @@
         if (video.videoWidth) onReady();
         else video.addEventListener('loadedmetadata', onReady, { once: true });
         video.addEventListener('resize', () => syncUnifiedCamAspect());
+        bindCamFps(video, isFront ? 'front' : 'rear');
       }
 
       function mountCamera(stream) {
@@ -2193,7 +2297,7 @@
       // 前後鏡頭同時開；裝置不支援雙開時保留能開的那顆
       async function cameraStart({ keepAlive = false } = {}) {
         const hadCam = !!(state.cameraRear || state.cameraFront || state.camera);
-        if ($('cameraInfo') && !keepAlive) $('cameraInfo').textContent = 'ask…';
+        if (!keepAlive) paintCamInfo();
         try {
           if (!window.isSecureContext) {
             throw new Error('需要 HTTPS／localhost 才能開相機');
@@ -2268,13 +2372,14 @@
             return;
           }
           cameraStop(false);
-          if ($('cameraInfo')) $('cameraInfo').textContent = (e.name || 'err');
           log('Camera error: ' + e.message);
           toast('相機啟動失敗：' + e.message, 'err');
         }
       }
 
       function cameraStop(write = true) {
+        unbindCamFps('rear');
+        unbindCamFps('front');
         ['cameraRear', 'cameraFront'].forEach((k) => {
           if (state[k]) state[k].getTracks().forEach((t) => t.stop());
           state[k] = null;
@@ -2287,12 +2392,17 @@
             video.classList.add('hidden');
           }
         });
-        if ($('cameraInfo')) $('cameraInfo').textContent = 'off';
+        const s = state.camStats;
+        s.rearFps = 0;
+        s.frontFps = 0;
+        s.rearFrames = 0;
+        s.frontFrames = 0;
         if (state.data) {
           state.data.camera = null;
           state.data.cameras = null;
         }
         applyPreviewAspect(3, 4, 'screen');
+        paintCamInfo();
         scan();
         if (write) {
           log('Camera stopped');
