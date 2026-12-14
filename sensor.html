@@ -1926,7 +1926,9 @@
           uplink(true);
         };
         applyMeta();
-        video.addEventListener('loadedmetadata', applyMeta, { once: true });
+        video.addEventListener('loadedmetadata', () => {
+          applyWidestZoom(stream).finally(applyMeta);
+        }, { once: true });
       }
 
       function mountCamera(stream) {
@@ -1936,33 +1938,24 @@
 
       function isUltraWideLabel(label) {
         const s = String(label || '').toLowerCase();
-        return /ultra\s*wide|ultrawide|超廣|超广|uw\b|0\.5x|0,5x|wide\s*angle/.test(s);
+        return /ultra\s*[-_]?wide|ultrawide|超廣|超广|廣角|广角|uw\b|0\.5\s*x|0,5\s*x|wide\s*angle|wide-angle|camera2\s*0|back\s*0/.test(s);
       }
 
       function isTeleLabel(label) {
         const s = String(label || '').toLowerCase();
-        return /tele|望遠|长焦|長焦|2x|3x|5x|periscope/.test(s);
+        return /tele|望遠|长焦|長焦|periscope|2\s*x|3\s*x|5\s*x|10\s*x/.test(s);
       }
 
-      async function preferWidestDeviceId(facing) {
-        try {
-          const { video } = await listMediaInputs();
-          if (!video || !video.length) return null;
-          // 已授權才有有意義的 label；挑超廣角、避開望遠
-          const scored = video.map((d) => {
-            let score = 0;
-            if (isUltraWideLabel(d.label)) score += 100;
-            if (isTeleLabel(d.label)) score -= 50;
-            if (facing === 'user' && /front|user|前置|自拍/.test(String(d.label).toLowerCase())) score += 20;
-            if (facing === 'environment' && /back|rear|environment|後置|后置/.test(String(d.label).toLowerCase())) score += 20;
-            return { id: d.id, score, label: d.label };
-          }).filter((d) => d.id && d.id !== 'default');
-          scored.sort((a, b) => b.score - a.score);
-          if (scored[0] && scored[0].score >= 100) return scored[0].id;
-          return null;
-        } catch (_) {
-          return null;
+      function facingMatchScore(label, facing) {
+        const s = String(label || '').toLowerCase();
+        if (facing === 'user') {
+          if (/front|user|前置|自拍|face/.test(s)) return 30;
+          if (/back|rear|environment|後置|后置/.test(s)) return -40;
+        } else {
+          if (/back|rear|environment|後置|后置|world/.test(s)) return 30;
+          if (/front|user|前置|自拍|face/.test(s)) return -40;
         }
+        return 0;
       }
 
       async function applyWidestZoom(stream) {
@@ -1970,23 +1963,122 @@
         if (!track || typeof track.getCapabilities !== 'function') return null;
         let caps = null;
         try { caps = track.getCapabilities(); } catch (_) { return null; }
-        if (!caps || !caps.zoom) return null;
-        const zmin = typeof caps.zoom.min === 'number' ? caps.zoom.min : null;
-        if (zmin == null) return null;
-        try {
-          await track.applyConstraints({ advanced: [{ zoom: zmin }] });
-        } catch (_) {
-          try { await track.applyConstraints({ zoom: zmin }); } catch (__) { return null; }
+        if (!caps || caps.zoom == null) return null;
+        const zmin = typeof caps.zoom.min === 'number' ? caps.zoom.min : 0;
+        const tries = [
+          { advanced: [{ zoom: zmin }] },
+          { zoom: zmin },
+          { zoom: { exact: zmin } },
+          { zoom: { ideal: zmin } },
+          { advanced: [{ zoom: 0 }] },
+          { zoom: 0 }
+        ];
+        for (const c of tries) {
+          try {
+            await track.applyConstraints(c);
+            const z = track.getSettings && track.getSettings().zoom;
+            if (z == null || Math.abs(z - zmin) < 0.15 || z <= zmin + 0.05) return zmin;
+          } catch (_) {}
         }
-        return zmin;
+        return null;
+      }
+
+      async function probeDeviceWideScore(deviceId, facing) {
+        let stream = null;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { deviceId: { exact: deviceId } }
+          });
+          const track = stream.getVideoTracks()[0];
+          const label = (track && track.label) || '';
+          let caps = {};
+          let settings = {};
+          try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (_) {}
+          try { settings = track.getSettings ? track.getSettings() : {}; } catch (_) {}
+          const zmin = (caps.zoom && typeof caps.zoom.min === 'number') ? caps.zoom.min : 1;
+          const zcur = (settings.zoom != null) ? Number(settings.zoom) : zmin;
+          // 分數：超廣 label 最高；zoom.min 越小越廣；望遠重罰
+          let score = facingMatchScore(label, facing);
+          if (isUltraWideLabel(label)) score += 500;
+          if (isTeleLabel(label)) score -= 400;
+          score += Math.round((1 - Math.min(zmin, 2)) * 200); // 0.5 → +100；1.0 → 0
+          score += Math.round((1 - Math.min(zcur, 2)) * 50);
+          return { id: deviceId, label, zmin, score };
+        } catch (_) {
+          return null;
+        } finally {
+          if (stream) stream.getTracks().forEach((t) => { try { t.stop(); } catch (__) {} });
+        }
+      }
+
+      async function pickWidestDevice(facing) {
+        const { video } = await listMediaInputs();
+        if (!video || !video.length) return null;
+        // 先看 label 直接命中
+        const labeled = video
+          .map((d) => ({
+            id: d.id,
+            label: d.label,
+            score: (isUltraWideLabel(d.label) ? 500 : 0) + facingMatchScore(d.label, facing) + (isTeleLabel(d.label) ? -400 : 0)
+          }))
+          .filter((d) => d.id && d.id !== 'default');
+        labeled.sort((a, b) => b.score - a.score);
+        if (labeled[0] && labeled[0].score >= 480) return labeled[0];
+
+        // 沒標超廣：逐顆探 zoom.min（同 facing 優先）
+        const pool = labeled
+          .filter((d) => facingMatchScore(d.label, facing) >= 0)
+          .concat(labeled.filter((d) => facingMatchScore(d.label, facing) < 0));
+        const uniq = [];
+        const seen = new Set();
+        for (const d of pool) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          uniq.push(d);
+        }
+        const probes = [];
+        for (const d of uniq.slice(0, 6)) {
+          const p = await probeDeviceWideScore(d.id, facing);
+          if (p) probes.push(p);
+        }
+        if (!probes.length) return labeled[0] || null;
+        probes.sort((a, b) => b.score - a.score);
+        return probes[0];
+      }
+
+      async function openByDeviceWide(deviceId, size, zHint) {
+        const zoomIdeal = (zHint != null && zHint < 1) ? zHint : 0;
+        const attempts = [
+          { audio: false, video: { deviceId: { exact: deviceId }, zoom: { ideal: zoomIdeal }, ...size } },
+          { audio: false, video: { deviceId: { exact: deviceId }, advanced: [{ zoom: zoomIdeal }], ...size } },
+          { audio: false, video: { deviceId: { exact: deviceId }, ...size } },
+          { audio: false, video: { deviceId: { exact: deviceId }, zoom: { ideal: zoomIdeal } } },
+          { audio: false, video: { deviceId: { exact: deviceId } } },
+          { audio: false, video: { deviceId } }
+        ];
+        let lastErr = null;
+        for (const c of attempts) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia(c);
+            await applyWidestZoom(stream);
+            return stream;
+          } catch (err) {
+            lastErr = err;
+            if (err && err.name === 'NotAllowedError') throw err;
+          }
+        }
+        throw lastErr || new Error('device open fail');
       }
 
       async function openFacingStream(facing, size) {
-        // 先 facingMode 開一輪（拿權限＋label），再換超廣角 deviceId；最後 zoom 拉到 min
+        // 1) 先開權限（順便帶超廣 zoom ideal）
         const basic = [
+          { audio: false, video: { facingMode: { exact: facing }, zoom: { ideal: 0 }, ...size } },
+          { audio: false, video: { facingMode: facing, zoom: { ideal: 0 }, ...size } },
+          { audio: false, video: { facingMode: { ideal: facing }, zoom: { ideal: 0 }, ...size } },
           { audio: false, video: { facingMode: { exact: facing }, ...size } },
           { audio: false, video: { facingMode: facing, ...size } },
-          { audio: false, video: { facingMode: { ideal: facing }, ...size } },
           { audio: false, video: { facingMode: { ideal: facing } } },
           { audio: false, video: { facingMode: facing } }
         ];
@@ -2002,34 +2094,22 @@
           }
         }
         if (!stream) throw lastErr || new Error('無法取得' + (facing === 'user' ? '前置' : '後置'));
-
         await applyWidestZoom(stream);
-        const wideId = await preferWidestDeviceId(facing);
+
+        // 2) 枚舉＋探測最廣鏡頭，必要時換機
+        const pick = await pickWidestDevice(facing);
         let curId = null;
-        try {
-          curId = stream.getVideoTracks()[0].getSettings().deviceId;
-        } catch (_) {}
-        if (wideId && wideId !== curId) {
+        try { curId = stream.getVideoTracks()[0].getSettings().deviceId; } catch (_) {}
+        if (pick && pick.id && pick.id !== curId) {
           try {
-            const wide = await navigator.mediaDevices.getUserMedia({
-              audio: false,
-              video: { deviceId: { exact: wideId }, ...size }
-            });
-            await applyWidestZoom(wide);
-            stream.getTracks().forEach((t) => t.stop());
+            const wide = await openByDeviceWide(pick.id, size, pick.zmin);
+            stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+            log('Wide cam: ' + (pick.label || pick.id) + ' zmin=' + (pick.zmin != null ? pick.zmin : '?'));
             return wide;
-          } catch (_) {
-            try {
-              const wide = await navigator.mediaDevices.getUserMedia({
-                audio: false,
-                video: { deviceId: wideId }
-              });
-              await applyWidestZoom(wide);
-              stream.getTracks().forEach((t) => t.stop());
-              return wide;
-            } catch (__) {}
-          }
+          } catch (_) {}
         }
+        // 3) 同機再狠拉一次 zoom
+        await applyWidestZoom(stream);
         return stream;
       }
 
