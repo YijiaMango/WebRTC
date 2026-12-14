@@ -550,6 +550,24 @@ def _accept_loop(srv):
 		threading.Thread(target=_client_loop, args=(conn, addr), daemon=True).start()
 
 
+def _read_local_html(name):
+	for p in _local_cands(name):
+		if os.path.isfile(p):
+			with open(p, 'rb') as f:
+				return f.read(), p
+	return None, None
+
+
+def _fetch_pages_html(name):
+	url = 'https://yijiamango.github.io/WebRTC/%s?v=%d' % (name, int(__import__('time').time()))
+	req = urllib.request.Request(
+		url,
+		headers={'User-Agent': 'TouchDesigner', 'Cache-Control': 'no-cache'}
+	)
+	with urllib.request.urlopen(req, timeout=12) as r:
+		return r.read()
+
+
 def _http_handle(conn):
 	try:
 		conn.settimeout(10)
@@ -562,27 +580,53 @@ def _http_handle(conn):
 		line = req.split(b'\r\n', 1)[0].decode('latin1', 'ignore')
 		parts = line.split(' ')
 		path = parts[1] if len(parts) > 1 else '/'
-		path = path.split('?', 1)[0]
-		if path.startswith('/mqtt') and path.endswith('.js'):
+		path = path.split('?', 1)[0].rstrip('/') or '/'
+		# 別名：/rear → rear.html（TD Web Render 三路）
+		aliases = {
+			'/': 'ground.html',
+			'/index': 'ground.html',
+			'/index.html': 'ground.html',
+			'/ground': 'ground.html',
+			'/ground.html': 'ground.html',
+			'/rear': 'rear.html',
+			'/rear.html': 'rear.html',
+			'/front': 'front.html',
+			'/front.html': 'front.html',
+			'/hub': 'ground.html',
+			'/hub.html': 'ground.html',
+			'/view': 'view.html',
+			'/view.html': 'view.html',
+		}
+		if path.startswith('/mqtt') and (path.endswith('.js') or path.endswith('mqtt.min.js')):
 			body = _load_mqtt_js()
 			ctype = 'application/javascript; charset=utf-8'
-		elif path.startswith('/ground') or path == '/' or path.startswith('/index'):
-			body = _load_ground_html()
-			ctype = 'text/html; charset=utf-8'
-		elif path.endswith('.html'):
-			# 純畫面：/view.html /rear.html /front.html
-			name = path.rsplit('/', 1)[-1]
-			body = None
-			for p in _local_cands(name):
-				if os.path.isfile(p):
-					with open(p, 'rb') as f:
-						body = f.read()
-					break
+		elif path in aliases or path.endswith('.html'):
+			name = aliases.get(path) or path.rsplit('/', 1)[-1]
+			if name == 'ground.html':
+				body = _load_ground_html()
+			else:
+				body, src = _read_local_html(name)
+				if body is None:
+					try:
+						body = _fetch_pages_html(name)
+						print('[td] html fetched', name)
+					except Exception as e:
+						print('[td] html miss', name, e)
+						body = None
+				else:
+					print('[td] html file', src)
 			if body is None:
-				msg = b'not found'
+				msg = (
+					b'TD Script outdated or file missing.\n'
+					b'Repaste td_mqtt_script.py + Restart.\n'
+					b'URLs:\n'
+					b'  /rear.html\n'
+					b'  /front.html\n'
+					b'  /ground.html?auto=1\n'
+				)
 				hdr = (
 					'HTTP/1.1 404 Not Found\r\n'
-					'Content-Type: text/plain\r\n'
+					'Content-Type: text/plain; charset=utf-8\r\n'
 					'Content-Length: %d\r\n'
 					'Connection: close\r\n'
 					'\r\n' % len(msg)
@@ -591,10 +635,15 @@ def _http_handle(conn):
 				return
 			ctype = 'text/html; charset=utf-8'
 		else:
-			msg = b'use /ground.html?auto=1 or /rear.html /front.html'
+			msg = (
+				b'use:\n'
+				b'  /rear.html\n'
+				b'  /front.html\n'
+				b'  /ground.html?auto=1\n'
+			)
 			hdr = (
 				'HTTP/1.1 404 Not Found\r\n'
-				'Content-Type: text/plain\r\n'
+				'Content-Type: text/plain; charset=utf-8\r\n'
 				'Content-Length: %d\r\n'
 				'Connection: close\r\n'
 				'\r\n' % len(msg)
@@ -727,7 +776,7 @@ def onCook(scriptOp):
 		stage,
 		c,
 		n,
-		'http://127.0.0.1:%d/ground.html?auto=1' % HTTP_PORT,
+		'http://127.0.0.1:%d/rear|front|hub.html' % HTTP_PORT,
 		TABLE_NUM,
 		err
 	])

@@ -2,13 +2,10 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OSC Hub · TD</title>
+  <title>Ground Hub</title>
   <script>
-    // 純 OSC／感測轉發 Hub：無鏡頭預覽
-    var q = location.search ? location.search.slice(1) + '&' : '';
-    location.replace('ground.html?' + q + 'auto=1&osc=1');
+    location.replace('ground.html?auto=1' + (location.search ? '&' + location.search.slice(1) : ''));
   </script>
 </head>
-<body>OSC Hub</body>
+<body>→ ground.html?auto=1</body>
 </html>
