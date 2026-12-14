@@ -3784,6 +3784,24 @@
         }
       }
 
+      async function openDeskWebcam(size) {
+        // 電腦沒有前後鏡 facingMode；直接要 Webcam，否則瀏覽器根本不彈相機權限
+        const attempts = [
+          { audio: false, video: { ...size } },
+          { audio: false, video: true }
+        ];
+        let lastErr = null;
+        for (const c of attempts) {
+          try {
+            return await navigator.mediaDevices.getUserMedia(c);
+          } catch (err) {
+            lastErr = err;
+            if (err && err.name === 'NotAllowedError') throw err;
+          }
+        }
+        throw lastErr || new Error('無法取得 Webcam');
+      }
+
       async function openCamMicDual() {
         ensureMediaDevices();
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -3791,6 +3809,17 @@
         }
         const size = cameraSizeConstraints();
         applyPreviewAspect(3, 4, 'screen');
+
+        // 桌面：先 Webcam（同一使用者手勢內），再麥克風
+        if (isDeskUA()) {
+          const rear = await openDeskWebcam(size);
+          let audio = null;
+          try {
+            audio = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          } catch (_) {}
+          return { audio, rear, front: null };
+        }
+
         const audioP = navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(() => null);
         const rearP = openFacingStream('environment', size).catch(() => null);
         const frontP = openFacingStream('user', size).catch(() => null);
@@ -3802,11 +3831,7 @@
           try { front = await openFacingStream('user', size); } catch (_) {}
         }
         if (!rear && !front) {
-          try {
-            rear = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
-          } catch (e) {
-            if (!audio) throw e;
-          }
+          rear = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
         }
         return { audio, rear, front };
       }
@@ -3853,10 +3878,9 @@
 
           try { gpsWatch({ quiet: true }); } catch (e) { fails.push('定位：' + e.message); }
 
-          // 相機／麥必須在使用者手勢內發起；前後並開
-          const mediaJob = openCamMicDual();
-
-          if (asks.length) {
+          // 相機／麥必須在使用者手勢內發起
+          // 桌面：先等 Webcam 權限（不要跟螢幕分享搶），再開其餘
+          if (asks.length && !isDeskUA()) {
             try {
               const results = await Promise.all(asks);
               if (results.some((p) => p !== 'granted')) fails.push('動作權限未允許');
@@ -3866,7 +3890,7 @@
           }
 
           try {
-            const { audio, rear, front } = await mediaJob;
+            const { audio, rear, front } = await openCamMicDual();
             if (rear) mountCameraFacing(rear, 'environment');
             if (front) mountCameraFacing(front, 'user');
             if (!rear && !front) fails.push('沒有相機畫面');
@@ -3903,11 +3927,21 @@
             }
           }
 
+          // 桌面：Webcam 完成後才問螢幕分享
           try {
-            if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')) {
+            if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && isDeskUA()) {
               await screenStart();
             }
           } catch (_) {}
+
+          if (asks.length && isDeskUA()) {
+            try {
+              const results = await Promise.all(asks);
+              if (results.some((p) => p !== 'granted')) fails.push('動作權限未允許');
+            } catch (e) {
+              fails.push('動作權限：' + (e && e.message));
+            }
+          }
 
           try { await battery(false); } catch (_) {}
           scan();
