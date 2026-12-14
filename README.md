@@ -44,3 +44,17 @@ Web Render → ground.html?auto=1（可選看板）
 
 - 身份：`deviceId`（localStorage）
 - 推 Pages：只覆寫 `sensor.html`／`ground.html`，勿動 `index.html`
+
+## 自動裝置比例
+
+SensorHub 預設「自動比例」：相機 ideal 解析度跟螢幕方向／長寬比走；預覽 `object-fit: contain` + `--cam-ar`。
+
+MQTT／Ground／TD `sensor_in` 會帶：
+
+| 欄位 | 內容 |
+|------|------|
+| `aspect` | 例如 `9:19` |
+| `orient` | `portrait`／`landscape` |
+| `screenW`／`screenH` | 螢幕像素 |
+| `camW`／`camH` | 實際相機解析度 |
+| `ratio` | `width/height` 浮點 |

@@ -344,12 +344,26 @@
         });
       }
 
+      function pickAspect(d) {
+        const data = d.data || {};
+        const device = d.device || {};
+        return data.aspect || device.aspect || data.screen || device.screen || null;
+      }
+
       function cardHtml(d) {
         const o = d.data && d.data.orientation;
         const g = d.data && d.data.gyro;
         const gps = d.data && d.data.gps;
         const bat = d.data && d.data.battery;
+        const cam = d.data && d.data.camera;
+        const ar = pickAspect(d);
         const live = d.live || {};
+        const arText = ar
+          ? `${ar.label || ((ar.width && ar.height) ? (ar.width + '×' + ar.height) : '—')}${ar.orientation ? ' · ' + ar.orientation : ''}`
+          : '—';
+        const camText = cam && cam.width && cam.height
+          ? `${cam.width}×${cam.height}${cam.aspect && cam.aspect.label ? ' · ' + cam.aspect.label : ''}`
+          : '—';
         return `<div class="card-head">
             <strong>${d.id}</strong>
             <span class="badge${d.online ? '' : ' off'}">${d.online ? 'LIVE' : 'OFF'}</span>
@@ -357,6 +371,9 @@
           <div class="meta">${d.label || '—'}</div>
           <div class="kv">
             <span class="k">cam/mic/imu</span><span class="v">${live.camera ? 'CAM' : '—'} ${live.mic ? 'MIC' : '—'} ${live.motion ? 'IMU' : '—'}</span>
+            <span class="k">aspect</span><span class="v">${arText}</span>
+            <span class="k">screen</span><span class="v">${ar && ar.width && ar.height ? ar.width + '×' + ar.height : '—'}</span>
+            <span class="k">cam</span><span class="v">${camText}</span>
             <span class="k">α β γ</span><span class="v">${fmt(o && o.alpha)} ${fmt(o && o.beta)} ${fmt(o && o.gamma)}</span>
             <span class="k">gyro</span><span class="v">${fmt(g && g.x)} ${fmt(g && g.y)} ${fmt(g && g.z)}</span>
             <span class="k">gps</span><span class="v">${gps && gps.latitude != null ? fmt(gps.latitude, 5) + ',' + fmt(gps.longitude, 5) : '—'}</span>
@@ -486,6 +503,8 @@
           const gone = msg.kind === 'bye' || msg.online === false;
           const dev = upsertDevice(msg, presence);
           if (!gone && !presence && dev) {
+            const aspect = pickAspect(dev) || pickAspect(msg) || null;
+            const cam = (msg.data && msg.data.camera) || (dev.data && dev.data.camera) || null;
             forwardTd({
               v: 1,
               kind: 'device',
@@ -495,7 +514,15 @@
               ts: msg.ts || Date.now(),
               live: msg.live || null,
               data: msg.data || null,
-              device: msg.device || null
+              device: msg.device || null,
+              aspect,
+              camera: cam,
+              screenW: aspect && aspect.width != null ? aspect.width : null,
+              screenH: aspect && aspect.height != null ? aspect.height : null,
+              camW: cam && cam.width != null ? cam.width : null,
+              camH: cam && cam.height != null ? cam.height : null,
+              aspectLabel: aspect && aspect.label ? aspect.label : null,
+              orientation: aspect && aspect.orientation ? aspect.orientation : null
             });
           }
         });

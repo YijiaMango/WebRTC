@@ -49,6 +49,28 @@ def _table(scriptOp):
 	return t
 
 
+def _pick_aspect(pack):
+	if not isinstance(pack, dict):
+		return {}
+	data = pack.get('data') if isinstance(pack.get('data'), dict) else {}
+	device = pack.get('device') if isinstance(pack.get('device'), dict) else {}
+	aspect = data.get('aspect') or device.get('aspect') or data.get('screen') or device.get('screen') or pack.get('aspect') or {}
+	if not isinstance(aspect, dict):
+		aspect = {}
+	cam = data.get('camera') or pack.get('camera') or {}
+	if not isinstance(cam, dict):
+		cam = {}
+	return {
+		'aspect': aspect.get('label') or pack.get('aspectLabel') or '',
+		'orient': aspect.get('orientation') or pack.get('orientation') or '',
+		'screenW': aspect.get('width') if aspect.get('width') is not None else pack.get('screenW', ''),
+		'screenH': aspect.get('height') if aspect.get('height') is not None else pack.get('screenH', ''),
+		'camW': cam.get('width') if cam.get('width') is not None else pack.get('camW', ''),
+		'camH': cam.get('height') if cam.get('height') is not None else pack.get('camH', ''),
+		'ratio': aspect.get('ratio') if aspect.get('ratio') is not None else '',
+	}
+
+
 def _flush_table(scriptOp):
 	global _dirty
 	with _lock:
@@ -58,12 +80,20 @@ def _flush_table(scriptOp):
 		_dirty = False
 	t = _table(scriptOp)
 	t.clear()
-	t.appendRow(['deviceId', 'label', 'ts', 'json'])
+	t.appendRow(['deviceId', 'label', 'ts', 'aspect', 'orient', 'screenW', 'screenH', 'camW', 'camH', 'ratio', 'json'])
 	for did, pack in rows:
+		meta = _pick_aspect(pack)
 		t.appendRow([
 			did,
 			pack.get('label', ''),
 			str(pack.get('ts', '')),
+			str(meta.get('aspect', '')),
+			str(meta.get('orient', '')),
+			str(meta.get('screenW', '')),
+			str(meta.get('screenH', '')),
+			str(meta.get('camW', '')),
+			str(meta.get('camH', '')),
+			str(meta.get('ratio', '')),
 			json.dumps(pack, ensure_ascii=False)
 		])
 
