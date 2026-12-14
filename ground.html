@@ -775,8 +775,8 @@
         if (!hub.td || hub.td.readyState !== WebSocket.OPEN) return;
         const now = Date.now();
         if (!hub._frameAt) hub._frameAt = Object.create(null);
-        // 限 ~4fps／鏡，減輕 TD 寫檔與 cook
-        if (hub._frameAt[face] && (now - hub._frameAt[face]) < 240) return;
+        // 限 ~15fps／鏡
+        if (hub._frameAt[face] && (now - hub._frameAt[face]) < 65) return;
         hub._frameAt[face] = now;
         let jpeg = '';
         try {
