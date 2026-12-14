@@ -280,28 +280,27 @@
     .params > .cam-tools {
       flex: 0 0 auto;
     }
-    .textpane > .tiles {
+    .panel.textpane {
+      overflow: hidden;
+      justify-content: flex-start;
+    }
+    .textpane > h2 {
       flex: 0 0 auto;
     }
     .textpane > .kv {
       flex: 0 0 auto;
+      overflow: visible;
+      max-height: none;
     }
-    .panel.textpane {
-      overflow-x: hidden;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      -webkit-overflow-scrolling: touch;
-    }
-    .textpane > .mono-box {
-      flex: 0 0 auto;
+    .textpane > .mono-box,
+    .textpane > #deviceInfo {
+      flex: 1 1 auto;
       min-height: 0;
       max-height: none;
-      overflow: visible;
-    }
-    .textpane > .kv {
-      flex: 0 0 auto;
-      overflow: visible;
-      max-height: none;
+      height: auto;
+      overflow: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
     }
     /* 布林：一排 7；連續值：右欄 gauge+slider */
     .tiles {
@@ -464,13 +463,6 @@
     #apiList .v.on { color: var(--spot); }
     .mono-box,
     #deviceInfo {
-      flex: 0 0 auto;
-      min-height: 0;
-      max-height: none;
-      height: auto;
-      overflow: visible;
-      overscroll-behavior: auto;
-      touch-action: auto;
       margin: 0;
       padding: 4px;
       border-radius: 6px;
