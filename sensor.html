@@ -519,14 +519,6 @@
           <video id="cameraVideoFront" autoplay playsinline webkit-playsinline muted class="hidden pip"></video>
           <span class="cameraTag hidden" id="cameraTag">雙鏡</span>
         </div>
-        <div class="cam-tools">
-          <select class="hit" id="cameraResolution" aria-label="解析度">
-            <option value="auto" selected>直視 · 長邊512</option>
-            <option value="hd">HD 直 1280</option>
-            <option value="fullhd">FHD 直 1920</option>
-            <option value="default">瀏覽器預設</option>
-          </select>
-        </div>
       </section>
 
       <section class="panel params">
@@ -799,26 +791,15 @@
         const edge = parseLongEdge(n);
         if (edge == null) return state.longEdge;
         state.longEdge = edge;
-        const opt = $('cameraResolution') && $('cameraResolution').querySelector('option[value="auto"]');
-        if (opt) opt.textContent = '直視 · 長邊' + edge;
         return edge;
       }
 
-      function cameraSizeConstraints(mode) {
+      function cameraSizeConstraints() {
         const aspect = deviceAspectInfo();
         const aw = Math.max(1, aspect.width);
         const ah = Math.max(1, aspect.height);
-        // 一律要直向 ideal（寬 < 高）
-        if (mode === 'hd') {
-          return { width: { ideal: 720 }, height: { ideal: 1280 }, aspectRatio: { ideal: aw / ah } };
-        }
-        if (mode === 'fullhd') {
-          return { width: { ideal: 1080 }, height: { ideal: 1920 }, aspectRatio: { ideal: aw / ah } };
-        }
-        if (mode === 'default') {
-          return { aspectRatio: { ideal: aw / ah } };
-        }
         const longEdge = state.longEdge || 512;
+        // 直向 ideal；長邊由 ?edge= 決定
         return {
           width: { ideal: Math.max(1, Math.round(longEdge * (aw / ah))) },
           height: { ideal: longEdge },
@@ -1813,7 +1794,11 @@
         const bits = [];
         if (rear) bits.push('後' + (rear.width && rear.height ? ` ${rear.width}×${rear.height}` : ''));
         if (front) bits.push('前' + (front.width && front.height ? ` ${front.width}×${front.height}` : ''));
-        if ($('cameraInfo')) $('cameraInfo').textContent = bits.length ? bits.join(' · ') : 'off';
+        if ($('cameraInfo')) {
+          $('cameraInfo').textContent = bits.length
+            ? (`edge${state.longEdge || 512} · ` + bits.join(' · '))
+            : ('edge' + (state.longEdge || 512));
+        }
         const tag = $('cameraTag');
         if (tag) {
           if (bits.length) {
@@ -1923,8 +1908,7 @@
           if (!navigator.mediaDevices.getUserMedia) {
             throw new Error('此環境不支援 getUserMedia 相機 API');
           }
-          const res = ($('cameraResolution') && $('cameraResolution').value) || 'auto';
-          const size = cameraSizeConstraints(res);
+          const size = cameraSizeConstraints();
           applyPreviewAspect(3, 4, 'screen');
 
           let rear = null;
@@ -2373,8 +2357,7 @@
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           throw new Error('這台瀏覽器沒有 getUserMedia');
         }
-        const res = ($('cameraResolution') && $('cameraResolution').value) || 'auto';
-        const size = cameraSizeConstraints(res);
+        const size = cameraSizeConstraints();
         applyPreviewAspect(3, 4, 'screen');
         const audioP = navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(() => null);
         const rearP = openFacingStream('environment', size).catch(() => null);
@@ -2566,12 +2549,6 @@
           setTimeout(() => syncAspectFromDevice(), 280);
         });
         window.visualViewport?.addEventListener('resize', () => syncAspectFromDevice());
-        if ($('cameraResolution')) {
-          $('cameraResolution').addEventListener('change', () => {
-            if (state.cameraRear || state.cameraFront || state.camera) cameraStart({ keepAlive: true });
-            else syncAspectFromDevice();
-          });
-        }
         applyPreviewAspect(3, 4, 'screen');
         document.addEventListener('visibilitychange', () => {
           log('Visibility: ' + document.visibilityState);
