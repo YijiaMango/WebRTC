@@ -63,7 +63,6 @@ _http_thread = None
 _ground_html = None
 _mqtt_js = None
 _script_path = None
-_cook_pending = False
 
 
 def _set(status=None, stage=None, error=None):
@@ -291,33 +290,8 @@ def _flush_tables(scriptOp):
 			pass
 
 
-def _request_cook():
-	"""WS 執行緒收包後排程主線程 cook，否則表會停在舊值。"""
-	global _cook_pending
-	path = _script_path
-	if not path:
-		return
-	with _lock:
-		if _cook_pending:
-			return
-		_cook_pending = True
-	# TouchDesigner: 背景執行緒勿直接改 OP，用 run() 丟回主執行緒
-	cmd = (
-		"try:\n"
-		"\to = op(%r)\n"
-		"\tif o is not None:\n"
-		"\t\to.cook(force=True)\n"
-		"except Exception:\n"
-		"\tpass\n"
-	) % path
-	try:
-		run(cmd, delayFrames=0)
-	except Exception:
-		with _lock:
-			_cook_pending = False
-
-
 def _ingest(obj):
+	"""僅更新記憶體（可在 WS 背景執行緒呼叫）；寫表只在 onCook。"""
 	global _dirty
 	if not isinstance(obj, dict):
 		return
@@ -350,7 +324,6 @@ def _ingest(obj):
 				merged['device'] = dv
 			_latest[did] = merged
 		_dirty = True
-	_request_cook()
 
 
 def _local_cands(name):
@@ -645,10 +618,8 @@ def onPulse(par):
 
 
 def onCook(scriptOp):
-	global _script_path, _cook_pending
+	global _script_path
 	_script_path = scriptOp.path
-	with _lock:
-		_cook_pending = False
 	_start_servers()
 	_flush_tables(scriptOp)
 	with _lock:
@@ -664,4 +635,15 @@ def onCook(scriptOp):
 		'%s + %s + %s' % (TABLE_IN, TABLE_FLAT, TABLE_NUM),
 		err
 	])
+	# 主執行緒自己排下一幀 cook（勿從 WS 執行緒碰 op／run → THREAD CONFLICT）
+	# servers 在跑就持續 flush，表才會跟著感測跳
+	if st == 'run':
+		try:
+			run(
+				"op(%r).cook(force=True)" % scriptOp.path,
+				delayFrames=1,
+				fromOP=scriptOp
+			)
+		except Exception:
+			pass
 	return
