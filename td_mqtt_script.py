@@ -49,6 +49,16 @@ _NUM_PRIORITY = [
 	'cameraRear', 'cameraFront',
 ]
 
+# 輸出自動輕濾（指數平滑）；越小越滑
+FILTER_ALPHA = 0.18
+_WRAP360 = frozenset(('alpha', 'compass', 'absAlpha', 'gpsHeading'))
+_NO_FILTER = frozenset((
+	'ts', 'raid', 'deviceId', 'label',
+	'charging', 'torch', 'cameraRear', 'cameraFront',
+	'screenW', 'screenH', 'camW', 'camH',
+	'camRearW', 'camRearH', 'camFrontW', 'camFrontH',
+))
+
 _lock = threading.Lock()
 _latest = {}
 _dirty = False
@@ -63,6 +73,7 @@ _http_thread = None
 _ground_html = None
 _mqtt_js = None
 _script_path = None
+_filt = {}  # (raid, key) -> smoothed float
 
 
 def _set(status=None, stage=None, error=None):
@@ -85,6 +96,45 @@ def _ensure_table(scriptOp, name):
 
 def _is_num(v):
 	return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _filter_val(did, key, v):
+	"""對連續感測值輕微平滑；角度走最短弧。"""
+	if not _is_num(v):
+		return v
+	key = str(key)
+	if key in _NO_FILTER:
+		return float(v)
+	v = float(v)
+	fk = (str(did), key)
+	prev = _filt.get(fk)
+	if prev is None:
+		_filt[fk] = v
+		return v
+	if key in _WRAP360:
+		d = v - prev
+		while d > 180.0:
+			d -= 360.0
+		while d < -180.0:
+			d += 360.0
+		out = prev + FILTER_ALPHA * d
+		out %= 360.0
+		if out < 0:
+			out += 360.0
+	else:
+		out = prev + FILTER_ALPHA * (v - prev)
+	_filt[fk] = out
+	return out
+
+
+def _clear_filt(did=None):
+	if did is None:
+		_filt.clear()
+		return
+	did = str(did)
+	for k in list(_filt.keys()):
+		if k[0] == did:
+			_filt.pop(k, None)
 
 
 def _flatten(obj, prefix='', out=None):
@@ -263,9 +313,34 @@ def _flush_tables(scriptOp):
 
 	# 3) 主設備數值 name/value → DAT to CHOP（Channel per Row）
 	primary_id, primary_flat = _pick_primary(rows)
+	# 優先欄＋其餘數值：自動輕濾後再寫出／給 CHOP
+	smoothed = {}
+	if primary_id is not None:
+		for k, v in primary_flat.items():
+			if isinstance(v, bool):
+				smoothed[k] = 1 if v else 0
+			elif _is_num(v):
+				smoothed[k] = _filter_val(primary_id, k, v)
+			else:
+				smoothed[k] = v
+		# flat 寬表裡主設備列也套同樣濾波（優先數值欄）
+		for i, (did, f) in enumerate(flat_rows):
+			if str(did) != str(primary_id):
+				continue
+			nf = dict(f)
+			for k in _NUM_PRIORITY:
+				if k in smoothed and _is_num(smoothed[k]):
+					nf[k] = smoothed[k]
+			flat_rows[i] = (did, nf)
+			break
+		# 重寫 flat（已含濾後優先欄）
+		tflat.clear()
+		tflat.appendRow(keys)
+		for _, f in flat_rows:
+			tflat.appendRow([('' if f.get(k) is None else str(f.get(k))) for k in keys])
 	try:
 		scriptOp.store('primary', primary_id)
-		scriptOp.store('flat', primary_flat)
+		scriptOp.store('flat', smoothed if smoothed else primary_flat)
 	except Exception:
 		pass
 	tnum = _ensure_table(scriptOp, TABLE_NUM)
@@ -273,11 +348,12 @@ def _flush_tables(scriptOp):
 	tnum.appendRow(['name', 'value'])
 	# 先優先欄，再其餘數值
 	emitted = set()
-	ordered = list(_NUM_PRIORITY) + [k for k in primary_flat.keys() if k not in _NUM_PRIORITY]
+	src = smoothed if smoothed else primary_flat
+	ordered = list(_NUM_PRIORITY) + [k for k in src.keys() if k not in _NUM_PRIORITY]
 	for k in ordered:
 		if k in emitted:
 			continue
-		v = primary_flat.get(k)
+		v = src.get(k)
 		if v is None:
 			continue
 		if isinstance(v, bool):
@@ -305,6 +381,7 @@ def _ingest(obj):
 	with _lock:
 		if obj.get('kind') in ('device-offline', 'bye') or obj.get('online') is False:
 			_latest.pop(did, None)
+			_clear_filt(did)
 		else:
 			# 合併：保留舊巢狀，新包覆蓋（避免偶發缺欄把資料洗掉）
 			prev = _latest.get(did) or {}
