@@ -149,9 +149,9 @@
     .main {
       min-height: 0;
       display: grid;
-      /* CAM後上/前下=欄1；OSC=2–3；DEV=1–3 */
+      /* CAM=欄1；OSC=2–3；工具列=1–3；DEV=1–3 */
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(0, 1fr);
       gap: 4px;
     }
     .panel {
@@ -210,10 +210,22 @@
       min-height: 0;
       overflow: hidden;
     }
+    .tools {
+      /* 震動／燈光：DEV 上方 1–3 */
+      grid-column: 1 / 4;
+      grid-row: 2;
+      flex-direction: row;
+      align-items: stretch;
+      padding: 4px 5px;
+    }
+    .tools > .cam-tools {
+      flex: 1 1 auto;
+      width: 100%;
+    }
     .textpane {
       /* DEV：1–3 */
       grid-column: 1 / 4;
-      grid-row: 2;
+      grid-row: 3;
     }
     .previewbox {
       position: relative;
@@ -341,9 +353,6 @@
       flex: 1 1 0;
       min-height: 0;
     }
-    .params > .cam-tools {
-      flex: 0 0 auto;
-    }
     .panel.textpane {
       overflow: hidden;
       justify-content: flex-start;
@@ -420,12 +429,14 @@
       min-height: 0;
       grid-column: span 2;
     }
-    .readings > .gauge:nth-child(10),
-    .readings > .gauge:nth-child(11) {
-      grid-column: span 3;
-    }
     .readings.cols3 {
       grid-template-columns: repeat(3, 1fr);
+    }
+    .readings.cols2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .readings.cols2 > .gauge {
+      grid-column: auto;
     }
     .readings.cols3 > .gauge {
       grid-column: auto;
@@ -642,8 +653,15 @@
           <div class="gauge"><div class="gauge-head"><span>Gx</span><b id="gyroA">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroA"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>Gy</span><b id="gyroB">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroB"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>Gz</span><b id="gyroC">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barGyroC"></div></div></div>
+        </div>
+        <div class="readings cols3">
           <div class="gauge"><div class="gauge-head"><span>Absα</span><b id="absAlpha">—</b></div><div class="slider-track"><div class="slider-fill" id="barAbsAlpha"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Absβ</span><b id="absBeta">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAbsBeta"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Absγ</span><b id="absGamma">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAbsGamma"></div></div></div>
+        </div>
+        <div class="readings cols2">
           <div class="gauge"><div class="gauge-head"><span>Comp</span><b id="compass">—</b></div><div class="slider-track"><div class="slider-fill" id="barCompass"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Batt</span><b id="batt">—</b></div><div class="slider-track"><div class="slider-fill" id="barBatt"></div></div></div>
         </div>
         <div class="gauge">
           <div class="gauge-head"><span>MIC</span><b id="micValue">—</b></div>
@@ -655,10 +673,18 @@
           <div class="gauge"><div class="gauge-head"><span>Acc</span><b id="accuracy">—</b></div><div class="slider-track"><div class="slider-fill" id="barAccuracy"></div></div></div>
         </div>
         <div class="readings cols3">
+          <div class="gauge"><div class="gauge-head"><span>Alt</span><b id="alt">—</b></div><div class="slider-track bipolar"><div class="slider-fill" id="barAlt"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Spd</span><b id="gpsSpeed">—</b></div><div class="slider-track"><div class="slider-fill" id="barGpsSpeed"></div></div></div>
+          <div class="gauge"><div class="gauge-head"><span>Hdg</span><b id="gpsHeading">—</b></div><div class="slider-track"><div class="slider-fill" id="barGpsHeading"></div></div></div>
+        </div>
+        <div class="readings cols3">
           <div class="gauge"><div class="gauge-head"><span>Tx</span><b id="ptrX">—</b></div><div class="slider-track"><div class="slider-fill" id="barPtrX"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>Ty</span><b id="ptrY">—</b></div><div class="slider-track"><div class="slider-fill" id="barPtrY"></div></div></div>
           <div class="gauge"><div class="gauge-head"><span>P</span><b id="ptrP">—</b></div><div class="slider-track"><div class="slider-fill" id="barPtrP"></div></div></div>
         </div>
+      </section>
+
+      <section class="panel tools hit">
         <div class="cam-tools">
           <button type="button" class="btn vib hit" id="vibShort" title="短震">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h2l2-5 3 10 2-6 2 3h5"/></svg>
@@ -1657,7 +1683,11 @@
         setSensor('gamma', 'barGamma', g, { min: -90, max: 90, bipolar: true });
         if (abs) {
           const aa = filtGyro('absAlpha', eul.alpha, { wrap360: true });
+          const ab = filtGyro('absBeta', eul.beta);
+          const ag = filtGyro('absGamma', eul.gamma);
           setSensor('absAlpha', 'barAbsAlpha', aa, { min: 0, max: 360 });
+          setSensor('absBeta', 'barAbsBeta', ab, { min: -180, max: 180, bipolar: true });
+          setSensor('absGamma', 'barAbsGamma', ag, { min: -90, max: 90, bipolar: true });
         }
         state.data.orientation = round1({
           alpha: a,
@@ -1727,8 +1757,12 @@
         open('AbsoluteOrientationSensor', window.AbsoluteOrientationSensor, (s) => {
           const eul = quatToEuler(s.quaternion || [0, 0, 0, 1]);
           const aa = filtGyro('absAlpha', eul.alpha, { wrap360: true });
+          const ab = filtGyro('absBeta', eul.beta);
+          const ag = filtGyro('absGamma', eul.gamma);
           setSensor('absAlpha', 'barAbsAlpha', aa, { min: 0, max: 360 });
-          state.data.absOrient = round1({ ...eul, filteredAlpha: aa });
+          setSensor('absBeta', 'barAbsBeta', ab, { min: -180, max: 180, bipolar: true });
+          setSensor('absGamma', 'barAbsGamma', ag, { min: -90, max: 90, bipolar: true });
+          state.data.absOrient = round1({ ...eul, filteredAlpha: aa, filteredBeta: ab, filteredGamma: ag });
           markMotionSample();
         });
         open('Magnetometer', window.Magnetometer, (s) => {
@@ -2079,14 +2113,18 @@
           return;
         }
         const fa = alpha != null ? filtGyro('absAlpha', alpha, { wrap360: true }) : null;
+        const fb = beta != null ? filtGyro('absBeta', beta) : null;
+        const fg = gamma != null ? filtGyro('absGamma', gamma) : null;
         if (fa != null) setSensor('absAlpha', 'barAbsAlpha', fa, { min: 0, max: 360 });
+        if (fb != null) setSensor('absBeta', 'barAbsBeta', fb, { min: -180, max: 180, bipolar: true });
+        if (fg != null) setSensor('absGamma', 'barAbsGamma', fg, { min: -90, max: 90, bipolar: true });
         if (e.absolute && fa != null && state.data.orientation?.compassHeading == null) {
           setSensor('compass', 'barCompass', fa, { min: 0, max: 360, suffix: '°' });
         }
         state.data.orientationAbsolute = round1({
           alpha: fa,
-          beta,
-          gamma,
+          beta: fb,
+          gamma: fg,
           absolute: e.absolute,
           filter: GYRO_FILTER
         });
@@ -2212,7 +2250,7 @@
         state.motion = false;
         resetGyroFilter();
         $('motionHz').textContent = '—';
-        ['alpha', 'beta', 'gamma', 'ax', 'ay', 'az', 'compass', 'absAlpha', 'gyroA', 'gyroB', 'gyroC'].forEach((id) => {
+        ['alpha', 'beta', 'gamma', 'ax', 'ay', 'az', 'compass', 'absAlpha', 'absBeta', 'absGamma', 'gyroA', 'gyroB', 'gyroC'].forEach((id) => {
           if ($(id)) $(id).textContent = '—';
         });
         setBar('barAlpha', null, { min: 0, max: 360 });
@@ -2223,6 +2261,8 @@
         setBar('barAz', null, { min: -20, max: 20, bipolar: true });
         setBar('barCompass', null, { min: 0, max: 360 });
         setBar('barAbsAlpha', null, { min: 0, max: 360 });
+        setBar('barAbsBeta', null, { min: -180, max: 180, bipolar: true });
+        setBar('barAbsGamma', null, { min: -90, max: 90, bipolar: true });
         setBar('barGyroA', null, { min: -10, max: 10, bipolar: true });
         setBar('barGyroB', null, { min: -10, max: 10, bipolar: true });
         setBar('barGyroC', null, { min: -10, max: 10, bipolar: true });
@@ -2819,13 +2859,18 @@
         setSensor('lat', 'barLat', c.latitude, { min: -90, max: 90, bipolar: true, digits: 1 });
         setSensor('lon', 'barLon', c.longitude, { min: -180, max: 180, bipolar: true, digits: 1 });
         setSensor('accuracy', 'barAccuracy', c.accuracy, { min: 0, max: 100, suffix: ' m' });
+        setSensor('alt', 'barAlt', c.altitude, { min: -500, max: 5000, bipolar: true, digits: 1, suffix: ' m' });
+        const spd = c.speed == null || Number.isNaN(c.speed) ? null : c.speed;
+        const hdg = c.heading == null || Number.isNaN(c.heading) ? null : c.heading;
+        setSensor('gpsSpeed', 'barGpsSpeed', spd, { min: 0, max: 50, digits: 1, suffix: ' m/s' });
+        setSensor('gpsHeading', 'barGpsHeading', hdg, { min: 0, max: 360, digits: 1, suffix: '°' });
         state.data.gps = round1({
           latitude: c.latitude,
           longitude: c.longitude,
           accuracy: c.accuracy,
           altitude: c.altitude,
-          speed: c.speed,
-          heading: c.heading,
+          speed: spd,
+          heading: hdg,
           timestamp: p.timestamp
         });
         packet(true);
@@ -2991,21 +3036,23 @@
       }
 
       function paintBattery() {
-        const el = $('battInfo');
-        if (!el) return;
         const b = state.data && state.data.battery;
+        const el = $('battInfo');
         if (!b || b.level == null) {
-          el.textContent = '—';
+          if (el) el.textContent = '—';
+          setSensor('batt', 'barBatt', null, { min: 0, max: 100, suffix: '%' });
           return;
         }
-        const pct = Math.round(Number(b.level) * 100);
-        el.textContent = pct + '%' + (b.charging ? ' · 充電中' : '');
+        const pct = Math.round(Number(b.level) * 1000) / 10;
+        if (el) el.textContent = Math.round(pct) + '%' + (b.charging ? ' · 充電中' : '');
+        setSensor('batt', 'barBatt', pct, { min: 0, max: 100, digits: 1, suffix: '%' });
       }
 
       // 電池狀態（左 DEV 直接顯示，不需按鈕）
       async function battery(showFeedback = false) {
         if (typeof navigator.getBattery !== 'function') {
           if ($('battInfo')) $('battInfo').textContent = '不支援';
+          setSensor('batt', 'barBatt', null, { min: 0, max: 100, suffix: '%' });
           log('Battery API unavailable');
           if (showFeedback) toast('此瀏覽器不支援 Battery API', 'err');
           return;
