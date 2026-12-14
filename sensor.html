@@ -812,6 +812,16 @@
           .trim();
       }
 
+      // GL：不要每個 ( 都斷；有 ARM 才在 ARM 參數之後換行
+      function breakGl(s) {
+        if (s == null || s === '') return '—';
+        const t = String(s).replace(/\s+/g, ' ').trim();
+        if (/\bARM\b/i.test(t)) {
+          return t.replace(/(\bARM\b)\s*,?\s*/i, (_, arm) => arm + '\n').replace(/\n+/g, '\n').trim();
+        }
+        return t;
+      }
+
       // 上報／顯示：浮點一律一位
       function round1(v) {
         if (v == null || typeof v === 'boolean' || typeof v === 'string') return v;
@@ -1662,9 +1672,9 @@
           if ($('hwCpu')) $('hwCpu').textContent = String(n.hardwareConcurrency ?? '—');
           if ($('hwMem')) $('hwMem').textContent = (n.deviceMemory != null ? n.deviceMemory + 'GB' : '—');
           if ($('hwTouch')) $('hwTouch').textContent = String(n.maxTouchPoints ?? 0);
-          if ($('hwGl')) $('hwGl').textContent = breakParens(gpuLabel || '—');
+          if ($('hwGl')) $('hwGl').textContent = breakGl(gpuLabel || '—');
           if ($('hwGpu')) {
-            $('hwGpu').textContent = breakParens(
+            $('hwGpu').textContent = breakGl(
               gpu2
                 ? [gpu2.vendor, gpu2.architecture, gpu2.device].filter(Boolean).join(' ') || '—'
                 : '—'
