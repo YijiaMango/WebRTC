@@ -6,8 +6,6 @@
 - HTTP Server       http://127.0.0.1:8000/ground.html?auto=1  ← Web Render 開這個
 
 輸出（同層 parent）:
-- sensor_in     每設備一列，完整 JSON
-- sensor_flat   每設備一列，短別名欄（字串，固定欄）
 - sensor_num    name/value 固定短別名通道（接 DAT to CHOP）
 - storage       scriptOp.fetch('latest') / fetch('flat') / fetch('primary')
 
@@ -27,13 +25,11 @@ import copy
 
 WS_PORT = 9988
 HTTP_PORT = 8000
-TABLE_IN = 'sensor_in'
-TABLE_FLAT = 'sensor_flat'
 TABLE_NUM = 'sensor_num'
 GROUND_URL = 'https://yijiamango.github.io/WebRTC/ground.html'
 MQTT_JS_URL = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js'
 
-# sensor_num／flat 固定通道（短別名）— 不塞 data_*／device_* 重複攤平
+# sensor_num 固定通道（短別名）
 _NUM_PRIORITY = [
 	'micPct', 'micRms',
 	'alpha', 'beta', 'gamma',
@@ -50,7 +46,6 @@ _NUM_PRIORITY = [
 	'liveCam', 'liveMic', 'liveMotion', 'liveGps', 'liveLink', 'liveArmed',
 	'ts',
 ]
-_FLAT_META = ('raid', 'deviceId', 'label', 'ts')
 
 # 輸出自動輕濾（指數平滑）；越小越滑
 FILTER_ALPHA = 0.18
@@ -293,26 +288,6 @@ def _flush_tables(scriptOp):
 		rows = [(k, copy.deepcopy(v)) for k, v in _latest.items()]
 		_dirty = False
 
-	# storage：給 expression / Script CHOP 用
-	try:
-		scriptOp.store('latest', {k: v for k, v in rows})
-		scriptOp.store('deviceIds', [k for k, _ in rows])
-	except Exception:
-		pass
-
-	# 1) 完整 JSON（要挖巢狀欄從這裡拿）
-	tin = _ensure_table(scriptOp, TABLE_IN)
-	tin.clear()
-	tin.appendRow(['raid', 'label', 'ts', 'json'])
-	for did, pack in rows:
-		tin.appendRow([
-			did,
-			pack.get('label', ''),
-			str(pack.get('ts', '')),
-			json.dumps(pack, ensure_ascii=False)
-		])
-
-	# 2) 主設備短別名輕濾 → 固定通道 sensor_num／slim flat
 	primary_id, primary_flat = _pick_primary(rows)
 	smoothed = {}
 	if primary_id is not None:
@@ -328,33 +303,21 @@ def _flush_tables(scriptOp):
 				except Exception:
 					pass
 
-	# flat：只寫 meta + 短別名（完整 JSON 在 sensor_in）
-	keys = list(_FLAT_META) + [k for k in _NUM_PRIORITY if k not in _FLAT_META]
-	tflat = _ensure_table(scriptOp, TABLE_FLAT)
-	tflat.clear()
-	tflat.appendRow(keys)
-	# 每設備一列：從該包抽別名
-	for did, pack in rows:
-		_, f = _pick_primary([(did, pack)])
-		if str(did) == str(primary_id):
-			for k, v in smoothed.items():
-				f[k] = v
-		tflat.appendRow([('' if f.get(k) is None else str(f.get(k))) for k in keys])
-
 	try:
+		scriptOp.store('latest', {k: v for k, v in rows})
+		scriptOp.store('deviceIds', [k for k, _ in rows])
 		scriptOp.store('primary', primary_id)
 		scriptOp.store('flat', smoothed)
 	except Exception:
 		pass
 
 	# sensor_num：通道數永遠 = len(_NUM_PRIORITY)，缺值用 hold／0
-	src = smoothed
 	tnum = _ensure_table(scriptOp, TABLE_NUM)
 	tnum.clear()
 	tnum.appendRow(['name', 'value'])
 	for k in _NUM_PRIORITY:
-		if k in src and _is_num(src[k]):
-			v = float(src[k])
+		if k in smoothed and _is_num(smoothed[k]):
+			v = float(smoothed[k])
 			_num_hold[k] = v
 		else:
 			v = _num_hold.get(k, 0.0)
@@ -706,7 +669,7 @@ def onCook(scriptOp):
 		c,
 		n,
 		'http://127.0.0.1:%d/ground.html?auto=1' % HTTP_PORT,
-		'%s + %s + %s' % (TABLE_IN, TABLE_FLAT, TABLE_NUM),
+		TABLE_NUM,
 		err
 	])
 	# 主執行緒自己排下一幀 cook（勿從 WS 執行緒碰 op／run → THREAD CONFLICT）
