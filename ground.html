@@ -387,24 +387,26 @@
         const cams = (d.data && d.data.cameras) || {};
         const ar = pickAspect(d);
         const live = d.live || {};
-        const arText = ar
-          ? `${ar.label || ((ar.width && ar.height) ? (ar.width + '×' + ar.height) : '—')}${ar.orientation ? ' · ' + ar.orientation : ''}`
-          : '—';
         const rear = cams.environment;
         const front = cams.user;
-        const sameSize = rear && front && rear.width && front.width
-          && rear.width === front.width && rear.height === front.height;
-        // 前後同尺寸只寫一次
-        let camText = '—';
-        if (sameSize) {
-          camText = `${rear.width}×${rear.height}`;
-        } else {
-          const bits = [];
-          if (rear && rear.width && rear.height) bits.push(`後${rear.width}×${rear.height}`);
-          if (front && front.width && front.height) bits.push(`前${front.width}×${front.height}`);
-          if (bits.length) camText = bits.join(' · ');
-          else if (cam && cam.width && cam.height) camText = `${cam.width}×${cam.height}`;
+        // 尺寸只寫一次：前後同解析度合併；螢幕／鏡頭擇一主顯示
+        let sizeText = '—';
+        if (rear && front && rear.width && front.width
+          && rear.width === front.width && rear.height === front.height) {
+          sizeText = `${rear.width}×${rear.height}`;
+        } else if (rear && rear.width && front && front.width
+          && (rear.width !== front.width || rear.height !== front.height)) {
+          sizeText = `後${rear.width}×${rear.height} · 前${front.width}×${front.height}`;
+        } else if (rear && rear.width) {
+          sizeText = `${rear.width}×${rear.height}`;
+        } else if (front && front.width) {
+          sizeText = `${front.width}×${front.height}`;
+        } else if (cam && cam.width && cam.height) {
+          sizeText = `${cam.width}×${cam.height}`;
+        } else if (ar && ar.width && ar.height) {
+          sizeText = `${ar.width}×${ar.height}`;
         }
+        if (ar && ar.orientation && sizeText !== '—') sizeText += ' · ' + ar.orientation;
         const camLive = live.cameraRear || live.cameraFront
           ? `${live.cameraRear ? '後' : ''}${live.cameraFront ? '前' : ''}`
           : (live.camera ? 'CAM' : '—');
@@ -415,9 +417,7 @@
           <div class="meta">${breakParens(d.label || '—')}</div>
           <div class="kv">
             <span class="k">cam/mic/imu</span><span class="v">${camLive} ${live.mic ? 'MIC' : '—'} ${live.motion ? 'IMU' : '—'}</span>
-            <span class="k">aspect</span><span class="v">${arText}</span>
-            <span class="k">screen</span><span class="v">${ar && ar.width && ar.height ? ar.width + '×' + ar.height : '—'}</span>
-            <span class="k">cam</span><span class="v">${camText}</span>
+            <span class="k">size</span><span class="v">${sizeText}</span>
             <span class="k">α β γ</span><span class="v">${fmt(o && o.alpha)} ${fmt(o && o.beta)} ${fmt(o && o.gamma)}</span>
             <span class="k">gyro</span><span class="v">${fmt(g && g.x)} ${fmt(g && g.y)} ${fmt(g && g.z)}</span>
             <span class="k">gps</span><span class="v">${gps && gps.latitude != null ? fmt(gps.latitude) + ',' + fmt(gps.longitude) : '—'}</span>

@@ -150,8 +150,8 @@
       min-height: 0;
       display: grid;
       grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-      /* cam 列跟預覽框長，底下空位給 DEV */
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      /* CAM 列固定高度，框不收起來 */
+      grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr) auto;
       gap: 4px;
     }
     .panel {
@@ -193,10 +193,10 @@
       grid-column: 1;
       grid-row: 1;
       position: relative;
-      align-self: start;
+      align-self: stretch;
       width: 100%;
-      height: fit-content;
-      max-height: 100%;
+      height: 100%;
+      min-height: 0;
       justify-content: flex-start;
       gap: 4px;
     }
@@ -221,16 +221,18 @@
     }
     .previewbox {
       position: relative;
-      flex: 0 0 auto;
+      flex: 1 1 auto;
       align-self: stretch;
       width: 100%;
       min-height: 0;
+      height: 100%;
       display: grid;
       grid-template-columns: 1fr;
       gap: 4px;
       border-radius: 8px;
       overflow: hidden;
-      background: transparent;
+      background: #0a0908;
+      border: 1px solid var(--stage-800);
     }
     /* 雙鏡頭：並排同尺寸，各顯示一次 */
     .previewbox.dual {
@@ -238,15 +240,13 @@
     }
     .previewbox > video {
       width: 100%;
-      height: auto;
-      aspect-ratio: var(--cam-ar, 3 / 4);
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
       object-fit: cover;
       object-position: center;
       display: block;
       background: #0a0908;
-      border-radius: 8px;
-      border: 1px solid var(--stage-800);
-      min-width: 0;
     }
     .previewbox > video.hidden {
       display: none !important;
@@ -1071,18 +1071,12 @@
       function paintCamInfo() {
         const el = $('cameraInfo');
         if (!el) return;
+        // 尺寸在資訊欄／預覽框，標題旁只留流量
         const s = state.camStats;
-        const rear = state.data && state.data.cameras && state.data.cameras.environment;
-        const front = state.data && state.data.cameras && state.data.cameras.user;
-        // 正反同尺寸 → 尺寸只寫一次
-        const cam = (rear && rear.width && rear.height) ? rear
-          : (front && front.width && front.height) ? front
-          : null;
         const parts = [];
-        if (cam) parts.push(`${cam.width}×${cam.height}`);
         const rf = s.rearFps > 0 ? s.rearFps : 0;
         const ff = s.frontFps > 0 ? s.frontFps : 0;
-        const fps = Math.round(rf && ff ? (rf + ff) / 2 : (rf || ff || (cam && cam.frameRate) || 0));
+        const fps = Math.round(rf && ff ? (rf + ff) / 2 : (rf || ff || 0));
         if (fps > 0) parts.push(fps + 'fps');
         if (s.uplinkHz > 0) parts.push(s.uplinkHz + 'Hz');
         if (s.uplinkKbps > 0) parts.push(s.uplinkKbps + 'kB/s');
