@@ -230,6 +230,7 @@ def _num_pairs(primary_flat):
 
 
 def _flush_tables(scriptOp):
+	"""寫表必須 clear+rebuild：原地改 cell 常不觸發 DAT to CHOP。"""
 	global _dirty
 	with _lock:
 		if not _dirty:
@@ -245,106 +246,90 @@ def _flush_tables(scriptOp):
 			rows.append((k, pack))
 		_dirty = False
 
-	# storage：給 expression / Script CHOP 用
 	try:
-		scriptOp.store('latest', {k: v for k, v in rows})
-		scriptOp.store('deviceIds', [k for k, _ in rows])
-	except Exception:
-		pass
+		# storage：給 expression / Script CHOP 用
+		try:
+			scriptOp.store('latest', {k: v for k, v in rows})
+			scriptOp.store('deviceIds', [k for k, _ in rows])
+		except Exception:
+			pass
 
-	# 1) 完整 JSON（主設備優先；多機仍全寫）
-	tin = _ensure_table(scriptOp, TABLE_IN)
-	tin.clear()
-	tin.appendRow(['raid', 'label', 'ts', 'json'])
-	flat_rows = []
-	for did, pack in rows:
-		# json 欄只放精簡鍵，避免 60Hz 狂 serialize 巨型 deviceProbe
-		slim = {
-			'raid': did,
-			'deviceId': did,
-			'label': pack.get('label', ''),
-			'ts': pack.get('ts', ''),
-			'kind': pack.get('kind'),
-			'live': pack.get('live'),
-			'data': pack.get('data'),
-			'alpha': pack.get('alpha'),
-			'beta': pack.get('beta'),
-			'gamma': pack.get('gamma'),
-			'ax': pack.get('ax'),
-			'ay': pack.get('ay'),
-			'az': pack.get('az'),
-			'gx': pack.get('gx'),
-			'gy': pack.get('gy'),
-			'gz': pack.get('gz'),
-			'compass': pack.get('compass'),
-			'lat': pack.get('lat'),
-			'lon': pack.get('lon'),
-			'micPct': pack.get('micPct'),
-			'micRms': pack.get('micRms'),
-			'ptrX': pack.get('ptrX'),
-			'ptrY': pack.get('ptrY'),
-			'ptrP': pack.get('ptrP'),
-			'batt': pack.get('batt'),
-		}
-		tin.appendRow([
-			did,
-			pack.get('label', ''),
-			str(pack.get('ts', '')),
-			json.dumps(slim, ensure_ascii=False)
-		])
-		f = _flatten(pack)
-		f['raid'] = str(did)
-		f['deviceId'] = str(did)
-		f['label'] = str(pack.get('label') or '')
-		f['ts'] = pack.get('ts', '')
-		flat_rows.append((did, f))
+		# 1) 精簡 JSON（勿 serialize 巨型 deviceProbe）
+		tin = _ensure_table(scriptOp, TABLE_IN)
+		tin.clear()
+		tin.appendRow(['raid', 'label', 'ts', 'json'])
+		flat_rows = []
+		for did, pack in rows:
+			slim = {
+				'raid': did,
+				'deviceId': did,
+				'label': pack.get('label', ''),
+				'ts': pack.get('ts', ''),
+				'kind': pack.get('kind'),
+				'live': pack.get('live'),
+				'data': pack.get('data'),
+				'alpha': pack.get('alpha'),
+				'beta': pack.get('beta'),
+				'gamma': pack.get('gamma'),
+				'ax': pack.get('ax'),
+				'ay': pack.get('ay'),
+				'az': pack.get('az'),
+				'gx': pack.get('gx'),
+				'gy': pack.get('gy'),
+				'gz': pack.get('gz'),
+				'compass': pack.get('compass'),
+				'lat': pack.get('lat'),
+				'lon': pack.get('lon'),
+				'micPct': pack.get('micPct'),
+				'micRms': pack.get('micRms'),
+				'ptrX': pack.get('ptrX'),
+				'ptrY': pack.get('ptrY'),
+				'ptrP': pack.get('ptrP'),
+				'batt': pack.get('batt'),
+			}
+			tin.appendRow([
+				did,
+				pack.get('label', ''),
+				str(pack.get('ts', '')),
+				json.dumps(slim, ensure_ascii=False)
+			])
+			f = _flatten(pack)
+			f['raid'] = str(did)
+			f['deviceId'] = str(did)
+			f['label'] = str(pack.get('label') or '')
+			f['ts'] = pack.get('ts', '')
+			flat_rows.append((did, f))
 
-	# 2) 攤平寬表（每設備一列）— 只保留優先數值欄，降寬度
-	keys = ['raid', 'deviceId', 'label', 'ts'] + [k for k in _NUM_PRIORITY]
-	tflat = _ensure_table(scriptOp, TABLE_FLAT)
-	# 結構不變就原地改 cell，避免 clear 造成 CHOP 抖
-	need_rebuild = tflat.numRows != len(flat_rows) + 1 or tflat.numCols != len(keys)
-	if not need_rebuild:
-		for ci, k in enumerate(keys):
-			if str(tflat[0, ci]) != k:
-				need_rebuild = True
-				break
-	if need_rebuild:
+		# 2) 攤平寬表（優先欄）
+		keys = ['raid', 'deviceId', 'label', 'ts'] + [k for k in _NUM_PRIORITY]
+		tflat = _ensure_table(scriptOp, TABLE_FLAT)
 		tflat.clear()
 		tflat.appendRow(keys)
 		for _, f in flat_rows:
 			tflat.appendRow([('' if f.get(k) is None else str(f.get(k))) for k in keys])
-	else:
-		for ri, (_, f) in enumerate(flat_rows):
-			for ci, k in enumerate(keys):
-				tflat[ri + 1, ci] = '' if f.get(k) is None else str(f.get(k))
 
-	# 3) 主設備數值 name/value → DAT to CHOP（Channel per Row）
-	primary_id, primary_flat = _pick_primary(rows)
-	try:
-		scriptOp.store('primary', primary_id)
-		scriptOp.store('flat', primary_flat)
-	except Exception:
-		pass
-	pairs = _num_pairs(primary_flat)
-	tnum = _ensure_table(scriptOp, TABLE_NUM)
-	need_rebuild = tnum.numRows != len(pairs) + 1 or tnum.numCols < 2
-	if not need_rebuild:
-		if str(tnum[0, 0]) != 'name' or str(tnum[0, 1]) != 'value':
-			need_rebuild = True
-		else:
-			for i, (k, _) in enumerate(pairs):
-				if str(tnum[i + 1, 0]) != k:
-					need_rebuild = True
-					break
-	if need_rebuild:
+		# 3) 主設備數值 → DAT to CHOP
+		primary_id, primary_flat = _pick_primary(rows)
+		try:
+			scriptOp.store('primary', primary_id)
+			scriptOp.store('flat', primary_flat)
+		except Exception:
+			pass
+		pairs = _num_pairs(primary_flat)
+		tnum = _ensure_table(scriptOp, TABLE_NUM)
 		tnum.clear()
 		tnum.appendRow(['name', 'value'])
 		for k, v in pairs:
 			tnum.appendRow([k, v])
-	else:
-		for i, (k, v) in enumerate(pairs):
-			tnum[i + 1, 1] = v
+	except Exception as e:
+		# flush 失敗要把 dirty 設回，否則會永遠停更
+		with _lock:
+			_dirty = True
+		try:
+			_set(_status, _stage, 'flush:%s' % e)
+		except Exception:
+			pass
+		print('[td] flush error', e)
 
 
 def _ingest(obj):
@@ -680,7 +665,7 @@ def onCook(scriptOp):
 	_start_servers()
 	_flush_tables(scriptOp)  # 無新包則立刻 return，不重寫大表
 	with _lock:
-		st, stage, err, n, c = _status, _stage, _error, len(_latest), _clients
+		st, stage, err, n, c, dirty = _status, _stage, _error, len(_latest), _clients, _dirty
 	row = (
 		st,
 		stage,
@@ -696,10 +681,9 @@ def onCook(scriptOp):
 		scriptOp.clear()
 		scriptOp.appendRow(['status', 'stage', 'clients', 'devices', 'webrender', 'tables', 'error'])
 		scriptOp.appendRow(list(row))
-	# 有 client：每幀 cook（對齊 60FPS）；無資料時原地 skip flush，不重寫大表
-	# 閒置放慢，避免空轉吃 FPS
+	# 有 client 或尚有 dirty：每幀 cook；否則放慢
 	if st == 'run':
-		delay = 1 if c > 0 else 20
+		delay = 1 if (c > 0 or dirty or n > 0) else 20
 		try:
 			run(
 				"op(%r).cook(force=True)" % scriptOp.path,
