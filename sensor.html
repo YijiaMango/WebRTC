@@ -587,7 +587,7 @@
       </div>
       <span class="hidden"><i class="dot" id="secureDot"></i><span id="secure">…</span></span>
       <span class="hidden"><i class="dot" id="jsDot"></i><span id="jsStatus">JS</span></span>
-      <button type="button" class="btn primary hit" id="refresh">啟動</button>
+      <button type="button" class="btn primary hit" id="refresh">啟動／點任意處</button>
       <button type="button" class="btn stop hit" id="stopAll">停止</button>
     </div>
 
@@ -720,7 +720,9 @@
         mqtt: null,
         linkOn: false,
         longEdge: 512, // ?edge= / ?long= 可覆寫
-        camAr: null    // 正反鏡頭共用預覽比例
+        camAr: null,   // 正反鏡頭共用預覽比例
+        starting: false,
+        armed: false   // 已啟動；點任意處只觸發一次直到停止
       };
 
       // 陀螺儀／姿態 EMA；wrap360 處理 α 跨 0°
@@ -2634,6 +2636,7 @@
 
       // 全部停止
       function stopAll() {
+        state.armed = false;
         motionStop(false);
         cameraStop(false);
         micStop(false);
@@ -2643,7 +2646,7 @@
         if (typeof navigator.vibrate === 'function') navigator.vibrate(0);
         scan();
         log('All supported active features stopped');
-        toast('已停止所有啟用中的項目', 'ok');
+        toast('已停止；再點任意處可重新啟動', 'ok');
       }
 
       // 匯出 JSON
@@ -2726,6 +2729,7 @@
       async function startAll() {
         if (state.starting) return;
         state.starting = true;
+        state.armed = true;
         const btn = $('refresh');
         if (btn) btn.disabled = true;
         const fails = [];
@@ -2822,12 +2826,23 @@
             toast('感測已啟動，IID ' + state.deviceId, 'ok');
           }
         } catch (e) {
+          state.armed = false;
           log('startAll: ' + (e && e.message));
           toast((e && e.message) || '啟動失敗', 'err');
         } finally {
           state.starting = false;
           if (btn) btn.disabled = false;
         }
+      }
+
+      function tryStartFromAnywhere(e) {
+        if (state.starting || state.armed) return;
+        const t = e && e.target;
+        if (t && t.closest) {
+          if (t.closest('#stopAll')) return;
+          if (t.closest('a[href]')) return;
+        }
+        startAll();
       }
 
       // 啟動與事件綁定
@@ -2842,6 +2857,8 @@
         on('vibDouble', () => vibrate([70, 80, 70]));
         on('vibLong', () => vibrate(400));
         on('stopAll', stopAll);
+        // 點／觸任意處即啟動（同一手勢內要權限）
+        document.addEventListener('pointerdown', tryStartFromAnywhere, true);
         // ?edge=720 或 ?long=720 → 自動模式長邊 ideal
         try {
           const q = new URLSearchParams(location.search);
@@ -2904,6 +2921,7 @@
 
         scan();
         battery();
+        toast('點任意處啟動感測', 'info');
       }
 
       if (document.readyState === 'loading') {
