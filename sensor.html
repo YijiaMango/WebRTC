@@ -199,19 +199,32 @@
       flex: 1 1 auto;
       width: 100%;
       min-height: 72px;
-      aspect-ratio: var(--cam-ar, 3 / 4);
+      /* 直視滿版：永遠 3:4，不跟螢幕轉向 */
+      aspect-ratio: 3 / 4;
       max-height: 100%;
       border-radius: 8px;
       overflow: hidden;
       background: #0a0908;
       border: 1px solid var(--stage-800);
     }
-    video {
+    .previewbox > video {
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: cover; /* 滿版裁切，不 letterbox、不轉 */
       display: block;
       background: #0a0908;
+    }
+    .previewbox > video.pip {
+      position: absolute;
+      right: 6px;
+      bottom: 6px;
+      width: 32%;
+      height: auto;
+      aspect-ratio: 3 / 4;
+      border-radius: 6px;
+      border: 1px solid rgba(232, 200, 120, 0.45);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+      z-index: 2;
     }
     .cameraTag {
       position: absolute;
@@ -224,6 +237,7 @@
       color: var(--spot);
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
       letter-spacing: 0.08em;
+      z-index: 3;
     }
     .cam-tools {
       display: flex;
@@ -501,21 +515,17 @@
       <section class="panel cam">
         <h2>CAM <span class="sub" id="cameraInfo">off</span></h2>
         <div class="previewbox">
-          <video id="cameraVideo" autoplay playsinline webkit-playsinline muted class="hidden"></video>
-          <span class="cameraTag hidden" id="cameraTag">LIVE</span>
+          <video id="cameraVideoRear" autoplay playsinline webkit-playsinline muted class="hidden"></video>
+          <video id="cameraVideoFront" autoplay playsinline webkit-playsinline muted class="hidden pip"></video>
+          <span class="cameraTag hidden" id="cameraTag">雙鏡</span>
         </div>
         <div class="cam-tools">
-          <select class="hit" id="cameraFacing" aria-label="鏡頭">
-            <option value="environment">後置</option>
-            <option value="user">前置</option>
-          </select>
           <select class="hit" id="cameraResolution" aria-label="解析度">
-            <option value="auto" selected>自動比例</option>
-            <option value="hd">HD 16:9</option>
-            <option value="fullhd">FHD 16:9</option>
+            <option value="auto" selected>直視滿版</option>
+            <option value="hd">HD 直</option>
+            <option value="fullhd">FHD 直</option>
             <option value="default">瀏覽器預設</option>
           </select>
-          <button type="button" class="btn hit" id="cameraSwitch">翻轉</button>
         </div>
       </section>
 
@@ -594,7 +604,9 @@
         motion: false,
         motionGotEvent: false,
         motionTimer: null,
-        camera: null,
+        camera: null,       // 主串流（後優先，相容舊欄位）
+        cameraRear: null,
+        cameraFront: null,
         mic: null,
         gps: null,
         screen: null,
@@ -756,27 +768,19 @@
         const sw = screen.width || window.innerWidth || 1;
         const sh = screen.height || window.innerHeight || 1;
         const dpr = Math.round((window.devicePixelRatio || 1) * 1000) / 1000;
-        let portrait = sh >= sw;
-        try {
-          if (window.matchMedia) {
-            if (window.matchMedia('(orientation: portrait)').matches) portrait = true;
-            else if (window.matchMedia('(orientation: landscape)').matches) portrait = false;
-          }
-        } catch (_) {}
-        const orientDeg = typeof window.orientation === 'number' ? window.orientation : null;
-        if (orientDeg === 0 || orientDeg === 180) portrait = true;
-        if (orientDeg === 90 || orientDeg === -90) portrait = false;
-        const w = Math.max(1, Math.round(sw));
-        const h = Math.max(1, Math.round(sh));
-        const g = gcdInt(w, h);
-        const ratio = Math.round((w / h) * 10000) / 10000;
+        // 永遠直視：短邊=寬、長邊=高（橫拿也不轉）
+        const short = Math.max(1, Math.round(Math.min(sw, sh)));
+        const long = Math.max(1, Math.round(Math.max(sw, sh)));
+        const g = gcdInt(short, long);
+        const ratio = Math.round((short / long) * 10000) / 10000;
         return {
-          width: w,
-          height: h,
+          width: short,
+          height: long,
           dpr,
           ratio,
-          label: `${Math.round(w / g)}:${Math.round(h / g)}`,
-          orientation: portrait ? 'portrait' : 'landscape',
+          label: `${Math.round(short / g)}:${Math.round(long / g)}`,
+          orientation: 'portrait',
+          locked: true,
           viewport: {
             w: window.innerWidth || 0,
             h: window.innerHeight || 0
@@ -786,45 +790,48 @@
 
       function cameraSizeConstraints(mode) {
         const aspect = deviceAspectInfo();
-        if (mode === 'hd') {
-          return { width: { ideal: 1280 }, height: { ideal: 720 } };
-        }
-        if (mode === 'fullhd') {
-          return { width: { ideal: 1920 }, height: { ideal: 1080 } };
-        }
-        if (mode === 'default') return {};
-        // auto：長邊 HD，短邊跟裝置目前方向比例走
-        const longEdge = 1280;
         const aw = Math.max(1, aspect.width);
         const ah = Math.max(1, aspect.height);
-        if (aspect.orientation === 'portrait') {
-          return {
-            width: { ideal: Math.max(1, Math.round(longEdge * (aw / ah))) },
-            height: { ideal: longEdge }
-          };
+        // 一律要直向 ideal（寬 < 高）
+        if (mode === 'hd') {
+          return { width: { ideal: 720 }, height: { ideal: 1280 }, aspectRatio: { ideal: aw / ah } };
         }
+        if (mode === 'fullhd') {
+          return { width: { ideal: 1080 }, height: { ideal: 1920 }, aspectRatio: { ideal: aw / ah } };
+        }
+        if (mode === 'default') {
+          return { aspectRatio: { ideal: aw / ah } };
+        }
+        const longEdge = 1280;
         return {
-          width: { ideal: longEdge },
-          height: { ideal: Math.max(1, Math.round(longEdge * (ah / aw))) }
+          width: { ideal: Math.max(1, Math.round(longEdge * (aw / ah))) },
+          height: { ideal: longEdge },
+          aspectRatio: { ideal: aw / ah }
         };
       }
 
       function applyPreviewAspect(w, h, source) {
         const box = document.querySelector('.previewbox');
-        if (!box) return null;
-        const aw = Math.max(1, Math.round(Number(w) || 0));
-        const ah = Math.max(1, Math.round(Number(h) || 0));
+        // UI 固定 3:4；meta 仍回傳直向尺寸
+        let aw = Math.max(1, Math.round(Number(w) || 0));
+        let ah = Math.max(1, Math.round(Number(h) || 0));
         if (!Number(w) || !Number(h)) {
           const scr = deviceAspectInfo();
-          box.style.setProperty('--cam-ar', `${scr.width} / ${scr.height}`);
-          return { width: scr.width, height: scr.height, label: scr.label, source: source || 'screen' };
+          aw = scr.width;
+          ah = scr.height;
         }
-        box.style.setProperty('--cam-ar', `${aw} / ${ah}`);
+        if (aw > ah) {
+          const t = aw;
+          aw = ah;
+          ah = t;
+        }
+        if (box) box.style.setProperty('--cam-ar', '3 / 4');
         const g = gcdInt(aw, ah);
         return {
           width: aw,
           height: ah,
           label: `${Math.round(aw / g)}:${Math.round(ah / g)}`,
+          orientation: 'portrait',
           source: source || 'camera'
         };
       }
@@ -854,7 +861,9 @@
             aspect
           },
           live: {
-            camera: !!state.camera,
+            camera: !!(state.cameraRear || state.cameraFront || state.camera),
+            cameraRear: !!state.cameraRear,
+            cameraFront: !!state.cameraFront,
             mic: !!state.mic,
             motion: !!state.motion,
             gps: state.gps !== null
@@ -872,6 +881,7 @@
             pointer: d.pointer || null,
             battery: d.battery || null,
             camera: cam,
+            cameras: d.cameras || null,
             aspect,
             screen: {
               width: aspect.width,
@@ -1461,7 +1471,7 @@
 
           if ($('overview')) {
             $('overview').innerHTML = [
-              ['CAM', !!state.camera],
+              ['CAM', !!(state.cameraRear || state.cameraFront || state.camera)],
               ['IMU', state.motion],
               ['MIC', !!state.mic],
               ['GPS', state.gps !== null],
@@ -1758,45 +1768,98 @@
         }
       }
 
-      function mountCamera(stream) {
-        if (state.camera && state.camera !== stream) {
-          state.camera.getTracks().forEach((t) => t.stop());
+      function camMetaFrom(stream, facing, videoEl) {
+        const track = stream && stream.getVideoTracks()[0];
+        const settings = track && track.getSettings ? track.getSettings() : {};
+        let w = settings.width || (videoEl && videoEl.videoWidth) || 0;
+        let h = settings.height || (videoEl && videoEl.videoHeight) || 0;
+        if (w > h) {
+          const t = w;
+          w = h;
+          h = t;
         }
-        state.camera = stream;
-        const video = $('cameraVideo');
-        const facing = $('cameraFacing') ? $('cameraFacing').value : '';
+        const ar = applyPreviewAspect(w || 3, h || 4, 'camera');
+        return {
+          facingMode: settings.facingMode || facing,
+          width: w || null,
+          height: h || null,
+          frameRate: settings.frameRate || null,
+          label: track && track.label,
+          aspect: ar
+        };
+      }
+
+      function refreshCamUi() {
+        const rear = state.data && state.data.cameras && state.data.cameras.environment;
+        const front = state.data && state.data.cameras && state.data.cameras.user;
+        const bits = [];
+        if (rear) bits.push('後' + (rear.width && rear.height ? ` ${rear.width}×${rear.height}` : ''));
+        if (front) bits.push('前' + (front.width && front.height ? ` ${front.width}×${front.height}` : ''));
+        if ($('cameraInfo')) $('cameraInfo').textContent = bits.length ? bits.join(' · ') : 'off';
+        const tag = $('cameraTag');
+        if (tag) {
+          if (bits.length) {
+            tag.textContent = rear && front ? '雙鏡' : (rear ? '後' : '前');
+            tag.classList.remove('hidden');
+          } else {
+            tag.classList.add('hidden');
+          }
+        }
+        // 相容：主 camera = 後優先
+        state.data.camera = rear || front || null;
+        state.camera = state.cameraRear || state.cameraFront || null;
+      }
+
+      function mountCameraFacing(stream, facing) {
+        const isFront = facing === 'user';
+        const key = isFront ? 'cameraFront' : 'cameraRear';
+        const vidId = isFront ? 'cameraVideoFront' : 'cameraVideoRear';
+        const prev = state[key];
+        if (prev && prev !== stream) {
+          prev.getTracks().forEach((t) => t.stop());
+        }
+        state[key] = stream;
+        const video = $(vidId);
+        if (!video) return;
         video.setAttribute('playsinline', '');
         video.setAttribute('webkit-playsinline', '');
         video.muted = true;
         video.classList.remove('hidden');
-        $('cameraTag').classList.remove('hidden');
         video.srcObject = stream;
         video.play().catch(() => {});
-        const track = stream.getVideoTracks()[0];
-        const settings = track && track.getSettings ? track.getSettings() : {};
-        const syncCamMeta = () => {
-          const w = settings.width || video.videoWidth || 0;
-          const h = settings.height || video.videoHeight || 0;
-          const ar = applyPreviewAspect(w, h, 'camera');
-          const resLabel = w && h ? `${w}×${h}` : '?×?';
-          const arLabel = ar && ar.label ? ` · ${ar.label}` : '';
-          if ($('cameraInfo')) {
-            $('cameraInfo').textContent = `${settings.facingMode || facing || 'cam'} ${resLabel}${arLabel}`;
-          }
-          state.data.camera = {
-            facingMode: settings.facingMode || facing,
-            width: w || null,
-            height: h || null,
-            frameRate: settings.frameRate,
-            label: track && track.label,
-            aspect: ar
-          };
+        if (!state.data.cameras) state.data.cameras = {};
+        const applyMeta = () => {
+          state.data.cameras[facing === 'user' ? 'user' : 'environment'] = camMetaFrom(stream, facing, video);
+          refreshCamUi();
           uplink(true);
         };
-        syncCamMeta();
-        if ((!settings.width || !settings.height) && video) {
-          video.addEventListener('loadedmetadata', syncCamMeta, { once: true });
+        applyMeta();
+        video.addEventListener('loadedmetadata', applyMeta, { once: true });
+      }
+
+      function mountCamera(stream) {
+        // 舊路徑：單串流當後置
+        mountCameraFacing(stream, 'environment');
+      }
+
+      async function openFacingStream(facing, size) {
+        const attempts = [
+          { audio: false, video: { facingMode: { exact: facing }, ...size } },
+          { audio: false, video: { facingMode: facing, ...size } },
+          { audio: false, video: { facingMode: { ideal: facing }, ...size } },
+          { audio: false, video: { facingMode: { ideal: facing } } },
+          { audio: false, video: { facingMode: facing } }
+        ];
+        let lastErr = null;
+        for (const c of attempts) {
+          try {
+            return await navigator.mediaDevices.getUserMedia(c);
+          } catch (err) {
+            lastErr = err;
+            if (err && err.name === 'NotAllowedError') throw err;
+          }
         }
+        throw lastErr || new Error('無法取得' + (facing === 'user' ? '前置' : '後置'));
       }
 
       function mountMic(stream, audioCtx) {
@@ -1830,9 +1893,9 @@
         tick();
       }
 
-      // 相機控制（自動降級相容各手機鏡頭限制；翻轉先開新串流再換，失敗保留舊畫面）
+      // 前後鏡頭同時開；裝置不支援雙開時保留能開的那顆
       async function cameraStart({ keepAlive = false } = {}) {
-        const hadCam = !!state.camera;
+        const hadCam = !!(state.cameraRear || state.cameraFront || state.camera);
         if ($('cameraInfo') && !keepAlive) $('cameraInfo').textContent = 'ask…';
         try {
           if (!window.isSecureContext) {
@@ -1842,51 +1905,76 @@
           if (!navigator.mediaDevices.getUserMedia) {
             throw new Error('此環境不支援 getUserMedia 相機 API');
           }
-          const facing = $('cameraFacing').value;
-          const res = $('cameraResolution').value || 'auto';
+          const res = ($('cameraResolution') && $('cameraResolution').value) || 'auto';
           const size = cameraSizeConstraints(res);
-          const aspect = deviceAspectInfo();
-          applyPreviewAspect(aspect.width, aspect.height, 'screen');
+          applyPreviewAspect(3, 4, 'screen');
 
-          const attempts = [
-            { audio: false, video: { facingMode: { exact: facing }, ...size } },
-            { audio: false, video: { facingMode: facing, ...size } },
-            { audio: false, video: { facingMode: { ideal: facing }, ...size } },
-            { audio: false, video: { facingMode: { ideal: facing } } },
-            { audio: false, video: { facingMode: facing } },
-            { audio: false, video: true }
-          ];
-          let stream = null;
-          let lastErr = null;
-          for (const c of attempts) {
+          let rear = null;
+          let front = null;
+          let dualFail = null;
+          // 先並行；失敗再序列（有些 Android 並行會搶）
+          const pair = await Promise.allSettled([
+            openFacingStream('environment', size),
+            openFacingStream('user', size)
+          ]);
+          if (pair[0].status === 'fulfilled') rear = pair[0].value;
+          else if (pair[0].reason && pair[0].reason.name === 'NotAllowedError') throw pair[0].reason;
+          if (pair[1].status === 'fulfilled') front = pair[1].value;
+          else if (pair[1].reason && pair[1].reason.name === 'NotAllowedError') throw pair[1].reason;
+
+          if (!rear) {
+            try { rear = await openFacingStream('environment', size); } catch (e) { dualFail = e; }
+          }
+          if (!front) {
+            try { front = await openFacingStream('user', size); } catch (e) { dualFail = dualFail || e; }
+          }
+          // 仍沒後置：任意一顆當後
+          if (!rear && !front) {
             try {
-              stream = await navigator.mediaDevices.getUserMedia(c);
-              break;
-            } catch (err) {
-              lastErr = err;
-              if (err && err.name === 'NotAllowedError') throw err;
+              rear = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+            } catch (e) {
+              throw dualFail || e;
             }
           }
-          if (!stream) throw lastErr || new Error('無法取得相機');
 
-          mountCamera(stream);
+          if (rear) mountCameraFacing(rear, 'environment');
+          else {
+            // 清掉舊後置畫面
+            if (state.cameraRear) {
+              state.cameraRear.getTracks().forEach((t) => t.stop());
+              state.cameraRear = null;
+            }
+            const rv = $('cameraVideoRear');
+            if (rv) { rv.srcObject = null; rv.classList.add('hidden'); }
+            if (state.data.cameras) delete state.data.cameras.environment;
+          }
+          if (front) mountCameraFacing(front, 'user');
+          else {
+            if (state.cameraFront) {
+              state.cameraFront.getTracks().forEach((t) => t.stop());
+              state.cameraFront = null;
+            }
+            const fv = $('cameraVideoFront');
+            if (fv) { fv.srcObject = null; fv.classList.add('hidden'); }
+            if (state.data.cameras) delete state.data.cameras.user;
+          }
+          refreshCamUi();
           listMediaInputs();
           scan();
           packet(true);
-          const track = stream.getVideoTracks()[0];
-          const settings = track && track.getSettings ? track.getSettings() : {};
-          log('Camera started: ' + ((track && track.label) || settings.facingMode || facing));
-          toast(keepAlive ? '已切換鏡頭' : '相機已啟動', 'ok');
+          const dual = !!(rear && front);
+          log(dual ? 'Cameras: rear+front' : ('Camera: ' + (rear ? 'rear' : 'front') + ' only'));
+          toast(
+            dual ? '前後鏡頭同時開啟' : ((rear ? '後置' : '前置') + '已開（此機無法雙開）'),
+            dual ? 'ok' : 'info'
+          );
         } catch (e) {
-          // 翻轉失敗：舊串流繼續播，不要關相機
-          if (keepAlive && hadCam && state.camera) {
-            log('Camera switch error: ' + e.message);
-            toast('切換失敗，維持目前鏡頭', 'err');
+          if (keepAlive && hadCam && (state.cameraRear || state.cameraFront)) {
+            log('Camera reopen error: ' + e.message);
+            toast('重開失敗，維持目前鏡頭', 'err');
             return;
           }
           cameraStop(false);
-          $('cameraVideo').classList.add('hidden');
-          $('cameraTag').classList.add('hidden');
           if ($('cameraInfo')) $('cameraInfo').textContent = (e.name || 'err');
           log('Camera error: ' + e.message);
           toast('相機啟動失敗：' + e.message, 'err');
@@ -1894,19 +1982,25 @@
       }
 
       function cameraStop(write = true) {
-        if (state.camera) {
-          state.camera.getTracks().forEach((t) => t.stop());
-        }
+        ['cameraRear', 'cameraFront'].forEach((k) => {
+          if (state[k]) state[k].getTracks().forEach((t) => t.stop());
+          state[k] = null;
+        });
         state.camera = null;
-        const video = $('cameraVideo');
-        if (video) {
-          video.srcObject = null;
-          video.classList.add('hidden');
-        }
-        $('cameraTag').classList.add('hidden');
+        ['cameraVideoRear', 'cameraVideoFront'].forEach((id) => {
+          const video = $(id);
+          if (video) {
+            video.srcObject = null;
+            video.classList.add('hidden');
+          }
+        });
+        $('cameraTag') && $('cameraTag').classList.add('hidden');
         if ($('cameraInfo')) $('cameraInfo').textContent = 'off';
-        if (state.data) state.data.camera = null;
-        applyPreviewAspect(deviceAspectInfo().width, deviceAspectInfo().height, 'screen');
+        if (state.data) {
+          state.data.camera = null;
+          state.data.cameras = null;
+        }
+        applyPreviewAspect(3, 4, 'screen');
         scan();
         if (write) {
           log('Camera stopped');
@@ -2256,53 +2350,42 @@
         }
       }
 
-      async function openCamMic(facing) {
+      async function openCamMicDual() {
         ensureMediaDevices();
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           throw new Error('這台瀏覽器沒有 getUserMedia');
         }
-        const mode = facing || 'environment';
         const res = ($('cameraResolution') && $('cameraResolution').value) || 'auto';
         const size = cameraSizeConstraints(res);
-        applyPreviewAspect(deviceAspectInfo().width, deviceAspectInfo().height, 'screen');
-        const first = navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: { facingMode: mode, ...size }
-        });
-        try {
-          return await first;
-        } catch (e) {
-          if (e && e.name === 'NotAllowedError') throw e;
-          log('相機+麥一次失敗，改分開要：' + ((e && e.name) || (e && e.message)));
-          const videoP = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: mode, ...size } })
-            .catch(() => navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: mode } }))
-            .catch(() => navigator.mediaDevices.getUserMedia({ audio: false, video: true }))
-            .catch(() => null);
-          const audioP = navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(() => null);
-          const [v, a] = await Promise.all([videoP, audioP]);
-          const tracks = [
-            ...(v ? v.getVideoTracks() : []),
-            ...(a ? a.getAudioTracks() : [])
-          ];
-          if (!tracks.length) throw e;
-          return new MediaStream(tracks);
+        applyPreviewAspect(3, 4, 'screen');
+        const audioP = navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(() => null);
+        const rearP = openFacingStream('environment', size).catch(() => null);
+        const frontP = openFacingStream('user', size).catch(() => null);
+        let [audio, rear, front] = await Promise.all([audioP, rearP, frontP]);
+        if (!rear) {
+          try { rear = await openFacingStream('environment', size); } catch (_) {}
         }
+        if (!front) {
+          try { front = await openFacingStream('user', size); } catch (_) {}
+        }
+        if (!rear && !front) {
+          try {
+            rear = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+          } catch (e) {
+            if (!audio) throw e;
+          }
+        }
+        return { audio, rear, front };
       }
 
-      function syncAspectFromDevice(reopenCam) {
+      function syncAspectFromDevice() {
+        // 直視鎖定：轉向不重開相機、不改比例
         const ar = deviceAspectInfo();
-        if (!state.camera) applyPreviewAspect(ar.width, ar.height, 'screen');
-        else if (state.data && state.data.camera) {
-          applyPreviewAspect(state.data.camera.width, state.data.camera.height, 'camera');
-        }
+        applyPreviewAspect(3, 4, 'screen');
         if ($('screenInfo')) {
-          $('screenInfo').textContent = `${ar.width}×${ar.height} · ${ar.label} · ${ar.orientation} @${ar.dpr}`;
+          $('screenInfo').textContent = `${ar.width}×${ar.height} · ${ar.label} · portrait@lock · @${ar.dpr}`;
         }
         uplink(true);
-        if (reopenCam && state.camera) {
-          const mode = ($('cameraResolution') && $('cameraResolution').value) || 'auto';
-          if (mode === 'auto') cameraStart({ keepAlive: true });
-        }
       }
 
       async function startAll() {
@@ -2336,9 +2419,8 @@
 
           try { gpsWatch({ quiet: true }); } catch (e) { fails.push('定位：' + e.message); }
 
-          const facing = $('cameraFacing') ? $('cameraFacing').value : 'environment';
-          // 相機／麥必須在使用者手勢內發起；不要等動作權限 dialog 結束
-          const mediaJob = openCamMic(facing);
+          // 相機／麥必須在使用者手勢內發起；前後並開
+          const mediaJob = openCamMicDual();
 
           if (asks.length) {
             try {
@@ -2350,17 +2432,17 @@
           }
 
           try {
-            const stream = await mediaJob;
-            const v = stream.getVideoTracks();
-            const a = stream.getAudioTracks();
-            if (v.length) mountCamera(new MediaStream(v));
-            else fails.push('沒有相機畫面');
-            if (a.length) {
+            const { audio, rear, front } = await mediaJob;
+            if (rear) mountCameraFacing(rear, 'environment');
+            if (front) mountCameraFacing(front, 'user');
+            if (!rear && !front) fails.push('沒有相機畫面');
+            else if (!(rear && front)) fails.push('單鏡（此機無法前後同時）');
+            refreshCamUi();
+            if (audio) {
               if (!state.audio) throw new Error('AudioContext 沒建立');
               if (state.audio.state === 'suspended') await state.audio.resume();
-              mountMic(new MediaStream(a), state.audio);
+              mountMic(audio, state.audio);
             } else {
-              // 相機成功但麥沒有：再單獨要一次麥（有些 Android 會拆權限）
               try {
                 const micOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
                 if (!state.audio) state.audio = new AC();
@@ -2372,19 +2454,8 @@
             }
             listMediaInputs();
           } catch (e) {
-            // 一次要相機+麥失敗時，改成相機優先（Android 常只要畫面）
             try {
-              ensureMediaDevices();
-              const size = cameraSizeConstraints(($('cameraResolution') && $('cameraResolution').value) || 'auto');
-              const cam = await navigator.mediaDevices.getUserMedia({
-                audio: false,
-                video: { facingMode: facing, ...size }
-              }).catch(() => navigator.mediaDevices.getUserMedia({
-                audio: false,
-                video: { facingMode: facing }
-              })).catch(() => navigator.mediaDevices.getUserMedia({ audio: false, video: true }));
-              mountCamera(cam);
-              listMediaInputs();
+              await cameraStart({ keepAlive: false });
               try {
                 const micOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
                 if (!state.audio && AC) state.audio = new AC();
@@ -2393,7 +2464,7 @@
               } catch (_) {
                 fails.push('麥克風未授權');
               }
-              log('相機改分開啟動：' + ((e && e.name) || '') + ' ' + ((e && e.message) || ''));
+              log('相機降級啟動：' + ((e && e.name) || '') + ' ' + ((e && e.message) || ''));
             } catch (e2) {
               fails.push('相機：' + ((e2 && e2.name) ? e2.name + ' ' : '') + ((e2 && e2.message) || (e && e.message) || ''));
             }
@@ -2433,18 +2504,6 @@
         };
 
         on('refresh', startAll);
-        on('cameraSwitch', () => {
-          const next = $('cameraFacing').value === 'user' ? 'environment' : 'user';
-          $('cameraFacing').value = next;
-          const label = next === 'user' ? '前置' : '後置';
-          if (state.camera) {
-            // 已啟動：只換鏡頭，保持開啟直到停止
-            cameraStart({ keepAlive: true });
-          } else {
-            log('已選擇' + label + '鏡頭');
-            toast('已切換為' + label + '鏡頭');
-          }
-        });
         on('vibShort', () => vibrate(80));
         on('vibDouble', () => vibrate([70, 80, 70]));
         on('vibLong', () => vibrate(400));
@@ -2477,21 +2536,23 @@
         window.addEventListener('offline', () => { scan(); log('Network offline'); });
         window.addEventListener('orientationchange', () => {
           scan();
-          setTimeout(() => syncAspectFromDevice(true), 280);
+          setTimeout(() => syncAspectFromDevice(), 280);
         });
-        window.visualViewport?.addEventListener('resize', () => syncAspectFromDevice(false));
+        window.visualViewport?.addEventListener('resize', () => syncAspectFromDevice());
         if ($('cameraResolution')) {
           $('cameraResolution').addEventListener('change', () => {
-            if (state.camera) cameraStart({ keepAlive: true });
-            else syncAspectFromDevice(false);
+            if (state.cameraRear || state.cameraFront || state.camera) cameraStart({ keepAlive: true });
+            else syncAspectFromDevice();
           });
         }
-        applyPreviewAspect(deviceAspectInfo().width, deviceAspectInfo().height, 'screen');
+        applyPreviewAspect(3, 4, 'screen');
         document.addEventListener('visibilitychange', () => {
           log('Visibility: ' + document.visibilityState);
           if (document.visibilityState === 'visible') {
-            const v = $('cameraVideo');
-            if (v && state.camera) v.play().catch(() => {});
+            ['cameraVideoRear', 'cameraVideoFront'].forEach((id) => {
+              const v = $(id);
+              if (v && v.srcObject) v.play().catch(() => {});
+            });
           }
         });
         window.addEventListener('error', (e) => {

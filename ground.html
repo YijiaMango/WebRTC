@@ -369,21 +369,29 @@
         const gps = d.data && d.data.gps;
         const bat = d.data && d.data.battery;
         const cam = d.data && d.data.camera;
+        const cams = (d.data && d.data.cameras) || {};
         const ar = pickAspect(d);
         const live = d.live || {};
         const arText = ar
           ? `${ar.label || ((ar.width && ar.height) ? (ar.width + '×' + ar.height) : '—')}${ar.orientation ? ' · ' + ar.orientation : ''}`
           : '—';
-        const camText = cam && cam.width && cam.height
-          ? `${cam.width}×${cam.height}${cam.aspect && cam.aspect.label ? ' · ' + cam.aspect.label : ''}`
-          : '—';
+        const oneCam = (c, tag) => (c && c.width && c.height)
+          ? `${tag}${c.width}×${c.height}`
+          : (live['camera' + (tag === '後' ? 'Rear' : 'Front')] ? tag + 'ON' : null);
+        const camText = [oneCam(cams.environment, '後'), oneCam(cams.user, '前')].filter(Boolean).join(' · ')
+          || (cam && cam.width && cam.height
+            ? `${cam.width}×${cam.height}${cam.aspect && cam.aspect.label ? ' · ' + cam.aspect.label : ''}`
+            : '—');
+        const camLive = live.cameraRear || live.cameraFront
+          ? `${live.cameraRear ? '後' : ''}${live.cameraFront ? '前' : ''}`
+          : (live.camera ? 'CAM' : '—');
         return `<div class="card-head">
             <strong>${d.id}</strong>
             <span class="badge${d.online ? '' : ' off'}">${d.online ? 'LIVE' : 'OFF'}</span>
           </div>
           <div class="meta">${d.label || '—'}</div>
           <div class="kv">
-            <span class="k">cam/mic/imu</span><span class="v">${live.camera ? 'CAM' : '—'} ${live.mic ? 'MIC' : '—'} ${live.motion ? 'IMU' : '—'}</span>
+            <span class="k">cam/mic/imu</span><span class="v">${camLive} ${live.mic ? 'MIC' : '—'} ${live.motion ? 'IMU' : '—'}</span>
             <span class="k">aspect</span><span class="v">${arText}</span>
             <span class="k">screen</span><span class="v">${ar && ar.width && ar.height ? ar.width + '×' + ar.height : '—'}</span>
             <span class="k">cam</span><span class="v">${camText}</span>
@@ -539,6 +547,9 @@
           if (!gone && !presence && dev) {
             const aspect = pickAspect(dev) || pickAspect(msg) || null;
             const cam = (msg.data && msg.data.camera) || (dev.data && dev.data.camera) || null;
+            const cams = (msg.data && msg.data.cameras) || (dev.data && dev.data.cameras) || null;
+            const rear = cams && cams.environment;
+            const front = cams && cams.user;
             forwardTd({
               v: 1,
               kind: 'device',
@@ -551,12 +562,19 @@
               device: msg.device || null,
               aspect,
               camera: cam,
+              cameras: cams,
+              cameraRear: !!((msg.live && msg.live.cameraRear) || rear),
+              cameraFront: !!((msg.live && msg.live.cameraFront) || front),
               screenW: aspect && aspect.width != null ? aspect.width : null,
               screenH: aspect && aspect.height != null ? aspect.height : null,
               camW: cam && cam.width != null ? cam.width : null,
               camH: cam && cam.height != null ? cam.height : null,
+              camRearW: rear && rear.width != null ? rear.width : null,
+              camRearH: rear && rear.height != null ? rear.height : null,
+              camFrontW: front && front.width != null ? front.width : null,
+              camFrontH: front && front.height != null ? front.height : null,
               aspectLabel: aspect && aspect.label ? aspect.label : null,
-              orientation: aspect && aspect.orientation ? aspect.orientation : null
+              orientation: 'portrait'
             });
           }
         });
