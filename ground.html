@@ -775,24 +775,38 @@
         if (!hub.td || hub.td.readyState !== WebSocket.OPEN) return;
         const now = Date.now();
         if (!hub._frameAt) hub._frameAt = Object.create(null);
-        // 限 ~15fps／鏡
-        if (hub._frameAt[face] && (now - hub._frameAt[face]) < 65) return;
+        // 限 ~25fps／鏡
+        if (hub._frameAt[face] && (now - hub._frameAt[face]) < 40) return;
         hub._frameAt[face] = now;
-        let jpeg = '';
+        const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+        if (!u8.byteLength) return;
+        // 二進位：FJPG + faceLen + face + jpeg（TD 直接寫檔，不經 base64）
         try {
-          jpeg = u8ToB64(buf);
+          const faceBytes = new TextEncoder().encode(String(face || ''));
+          if (!faceBytes.length || faceBytes.length > 32) return;
+          const out = new Uint8Array(5 + faceBytes.length + u8.byteLength);
+          out[0] = 0x46; out[1] = 0x4A; out[2] = 0x50; out[3] = 0x47; // FJPG
+          out[4] = faceBytes.length;
+          out.set(faceBytes, 5);
+          out.set(u8, 5 + faceBytes.length);
+          hub.td.send(out);
+          hub.fwdCount += 1;
+          hub.fwdWindow += 1;
         } catch (_) {
-          return;
+          // fallback JSON base64
+          try {
+            const jpeg = u8ToB64(u8);
+            if (!jpeg) return;
+            forwardTd({
+              v: 1,
+              kind: 'frame',
+              raid: String(raid || ''),
+              face: face,
+              jpeg: jpeg,
+              ts: now
+            });
+          } catch (__) {}
         }
-        if (!jpeg) return;
-        forwardTd({
-          v: 1,
-          kind: 'frame',
-          raid: String(raid || ''),
-          face: face,
-          jpeg: jpeg,
-          ts: now
-        });
       }
 
       function connectTd() {

@@ -293,17 +293,10 @@ def _frame_dir():
 	return r'd:\MyMEGA\yijiacccsss@gmail.com\#WebPage\Innerpage_SaaS\APP\WebRTC'
 
 
-def _write_frame(obj):
-	"""ground 轉來的 JPEG → project/sensor_{face}.jpg（Movie File In）"""
-	face = str(obj.get('face') or '')
+def _write_frame_bytes(face, raw):
+	"""JPEG bytes → project/sensor_{face}.jpg（Movie File In）"""
+	face = str(face or '')
 	if face not in ('rear', 'front', 'webcam', 'screen'):
-		return
-	b64 = obj.get('jpeg') or obj.get('b64')
-	if not b64 or not isinstance(b64, str):
-		return
-	try:
-		raw = base64.b64decode(b64)
-	except Exception:
 		return
 	if not raw:
 		return
@@ -317,6 +310,11 @@ def _write_frame(obj):
 	try:
 		with open(tmp, 'wb') as f:
 			f.write(raw)
+			f.flush()
+			try:
+				os.fsync(f.fileno())
+			except Exception:
+				pass
 		try:
 			os.replace(tmp, path)
 		except Exception:
@@ -331,6 +329,34 @@ def _write_frame(obj):
 		return
 	with _lock:
 		_frame_paths[face] = path
+
+
+def _write_frame(obj):
+	"""JSON frame（舊路徑 base64）"""
+	face = str(obj.get('face') or '')
+	b64 = obj.get('jpeg') or obj.get('b64')
+	if not b64 or not isinstance(b64, str):
+		return
+	try:
+		raw = base64.b64decode(b64)
+	except Exception:
+		return
+	_write_frame_bytes(face, raw)
+
+
+def _ingest_frame_bin(payload):
+	"""binary: FJPG + faceLen(u8) + face + jpeg"""
+	if not payload or len(payload) < 6:
+		return False
+	if payload[:4] != b'FJPG':
+		return False
+	n = payload[4]
+	if n < 1 or 5 + n > len(payload):
+		return False
+	face = payload[5:5 + n].decode('ascii', 'ignore')
+	raw = payload[5 + n:]
+	_write_frame_bytes(face, raw)
+	return True
 
 
 _frame_paths = {}
@@ -530,7 +556,14 @@ def _client_loop(conn, addr):
 		print('[td-ws] client', addr)
 		while True:
 			op, payload = _ws_recv_msg(conn)
-			if op not in (0x1, 0x2):
+			if op == 0x2:
+				# 二進位幀：跳過 base64，延遲更低
+				try:
+					_ingest_frame_bin(payload)
+				except Exception:
+					pass
+				continue
+			if op != 0x1:
 				continue
 			text = payload.decode('utf-8', 'ignore').strip()
 			if not text:

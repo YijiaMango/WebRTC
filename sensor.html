@@ -1002,8 +1002,8 @@
           c = document.createElement('canvas');
           state.frameCanvas = c;
         }
-        // 小圖＋低品質＝更快上 MQTT
-        const maxW = face === 'screen' ? 320 : 200;
+        // 更小圖＝更快 encode／MQTT
+        const maxW = face === 'screen' ? 280 : 160;
         const scale = Math.min(1, maxW / video.videoWidth);
         const w = Math.max(2, Math.round(video.videoWidth * scale));
         const h = Math.max(2, Math.round(video.videoHeight * scale));
@@ -1017,7 +1017,7 @@
         } catch (_) {
           return;
         }
-        const q = face === 'screen' ? 0.4 : 0.32;
+        const q = face === 'screen' ? 0.35 : 0.28;
         const send = (u8) => {
           state._frameBusy[face] = false;
           if (!u8 || !u8.byteLength || !state.mqtt) return;
@@ -1091,8 +1091,8 @@
 
       function frameStart() {
         if (state.frameTimer) return;
-        // ~12–15 次／秒抽樣；多鏡輪流 ≈ 每鏡 6–8fps
-        state.frameTimer = setInterval(frameTick, 70);
+        // ~25 次／秒抽樣；多鏡輪流 ≈ 每鏡 10–12fps
+        state.frameTimer = setInterval(frameTick, 40);
         frameTick();
       }
 
