@@ -423,8 +423,8 @@
       }
 
       function connectTd() {
-        const url = ($('tdUrl').value || '').trim();
-        if (!url) return;
+        const url = ($('tdUrl').value || '').trim() || 'ws://127.0.0.1:9988';
+        if ($('tdUrl') && !$('tdUrl').value) $('tdUrl').value = url;
         try { if (hub.td) hub.td.close(); } catch (_) {}
         hub.td = null;
         setDot('tdDot', false, true);
@@ -442,11 +442,27 @@
           setDot('tdDot', true);
           $('tdState').textContent = 'TD ON';
           forwardTd({ v: 1, kind: 'ground', ts: Date.now(), event: 'td-open' });
+          // 連上後把目前在線設備補送一次
+          Object.values(hub.devices || {}).forEach((d) => {
+            if (!d || !d.online) return;
+            forwardTd({
+              v: 1,
+              kind: 'device',
+              deviceId: d.id,
+              label: d.label,
+              ts: Date.now(),
+              live: d.live || null,
+              data: d.data || null,
+              device: d.device || null
+            });
+          });
         });
         ws.addEventListener('close', () => {
           if (hub.td === ws) {
             setDot('tdDot', false);
             $('tdState').textContent = 'TD OFF';
+            // TD Script 晚開時自動重試
+            if (hub.listening) setTimeout(() => { if (hub.listening) connectTd(); }, 1500);
           }
         });
         ws.addEventListener('error', () => {
