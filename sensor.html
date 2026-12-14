@@ -1071,20 +1071,14 @@
       function paintCamInfo() {
         const el = $('cameraInfo');
         if (!el) return;
-        const rear = state.data && state.data.cameras && state.data.cameras.environment;
-        const front = state.data && state.data.cameras && state.data.cameras.user;
-        const one = (c, fps) => {
-          if (!c || !c.width || !c.height) return null;
-          const f = fps > 0 ? Math.round(fps) : (c.frameRate != null ? Math.round(c.frameRate) : null);
-          return `${c.width}×${c.height}${f != null ? '@' + f : ''}`;
-        };
+        const s = state.camStats;
         const parts = [];
-        const r = one(rear, state.camStats.rearFps);
-        const f = one(front, state.camStats.frontFps);
-        if (r && f) parts.push(r, f);
-        else if (r || f) parts.push(r || f);
-        if (state.camStats.uplinkHz > 0) parts.push(state.camStats.uplinkHz + 'Hz');
-        if (state.camStats.uplinkKbps > 0) parts.push(state.camStats.uplinkKbps + 'kB/s');
+        const rf = s.rearFps > 0 ? Math.round(s.rearFps) : 0;
+        const ff = s.frontFps > 0 ? Math.round(s.frontFps) : 0;
+        if (rf && ff) parts.push(rf + 'fps', ff + 'fps');
+        else if (rf || ff) parts.push((rf || ff) + 'fps');
+        if (s.uplinkHz > 0) parts.push(s.uplinkHz + 'Hz');
+        if (s.uplinkKbps > 0) parts.push(s.uplinkKbps + 'kB/s');
         el.textContent = parts.length ? parts.join(' · ') : '—';
       }
 
