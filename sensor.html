@@ -208,7 +208,11 @@
       grid-row: 1;
       align-self: stretch;
       min-height: 0;
+      height: 100%;
       overflow: hidden;
+    }
+    .params > h2 {
+      flex: 0 0 auto;
     }
     .tools {
       /* 震動／燈光：DEV 上方 1–3 */
@@ -345,13 +349,14 @@
       max-width: 42%;
       font-family: inherit;
     }
-    .params > .readings {
-      flex: 4 1 0;
-    }
-    .params > .gauge,
-    .params > .readings.cols3 {
+    /* OSC 每一「列」高度均分：motion 3 列 → flex 3，其餘每列 flex 1 */
+    .params > .readings,
+    .params > .gauge {
       flex: 1 1 0;
       min-height: 0;
+    }
+    .params > #motionGauges {
+      flex: 3 1 0;
     }
     .panel.textpane {
       overflow: hidden;
@@ -418,15 +423,18 @@
     }
     .readings {
       min-height: 0;
+      height: 100%;
       display: grid;
       grid-template-columns: repeat(6, 1fr);
-      grid-auto-rows: 1fr;
+      grid-auto-rows: minmax(0, 1fr);
       gap: 3px;
       overflow: hidden;
+      align-content: stretch;
     }
     .readings > .gauge {
       min-width: 0;
       min-height: 0;
+      height: 100%;
       grid-column: span 2;
     }
     .readings.cols3 {
@@ -443,14 +451,19 @@
     }
     .gauge {
       min-height: 0;
+      height: 100%;
       background: rgba(18, 16, 14, 0.65);
       border: 1px solid var(--stage-800);
       border-radius: 7px;
-      padding: 4px 5px;
+      padding: 3px 5px;
       display: flex;
       flex-direction: column;
       justify-content: flex-start;
-      gap: 3px;
+      gap: 2px;
+      box-sizing: border-box;
+    }
+    .params > .gauge {
+      height: auto;
     }
     .gauge-head {
       display: flex;
