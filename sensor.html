@@ -261,11 +261,16 @@
     .textpane > .kv {
       flex: 0 0 auto;
     }
+    .textpane {
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
     .textpane > .mono-box {
-      flex: 1 1 auto;
-      min-height: 3.5em;
+      flex: 0 0 auto;
+      min-height: 0;
       max-height: none;
-      overflow: auto;
+      overflow: visible;
     }
     /* 全部統一：一排 8 個小框，布林＝方塊，數值＝數字 */
     .tiles {
@@ -371,13 +376,15 @@
       gap: 1px 8px;
     }
     #apiList .v.on { color: var(--spot); }
-    .mono-box {
-      flex: 1 1 0;
+    .mono-box,
+    #deviceInfo {
+      flex: 0 0 auto;
       min-height: 0;
-      overflow-x: hidden;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      touch-action: pan-y;
+      max-height: none;
+      height: auto;
+      overflow: visible;
+      overscroll-behavior: auto;
+      touch-action: auto;
       margin: 0;
       padding: 4px;
       border-radius: 6px;
@@ -385,16 +392,11 @@
       background: rgba(18, 16, 14, 0.8);
       font-family: 'IBM Plex Mono', ui-monospace, monospace;
       font-size: 8px;
-      line-height: 1.3;
+      line-height: 1.35;
       color: var(--stage-300);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
-    }
-    #deviceInfo {
-      flex: 1 1 auto;
-      min-height: 3.5em;
-      max-height: none;
-      overflow: auto;
+      word-break: break-word;
     }
     .link-readout {
       gap: 10px;
@@ -1388,13 +1390,15 @@
           if (notice) notice.classList.toggle('ok', !!isSec);
 
           if ($('deviceInfo')) {
+            const cams = (media.video || []).map((d) => d.label).filter(Boolean);
+            const mics = (media.audio || []).map((d) => d.label).filter(Boolean);
             $('deviceInfo').textContent = [
-              `CPU ${n.hardwareConcurrency ?? '—'} MEM ${n.deviceMemory ?? '—'}GB touch ${n.maxTouchPoints ?? 0}`,
-              `GL ${gpuLabel}`,
+              `CPU ${n.hardwareConcurrency ?? '—'}  MEM ${n.deviceMemory ?? '—'}GB  touch ${n.maxTouchPoints ?? 0}`,
+              `GL ${gpuLabel || '—'}`,
               `GPU ${gpu2 ? [gpu2.vendor, gpu2.architecture, gpu2.device].filter(Boolean).join(' ') : '—'}`,
-              `VP ${window.innerWidth}x${window.innerHeight} SCR ${screen.width}x${screen.height} DPR ${window.devicePixelRatio}`,
-              `cam ${media.video.map((d) => d.label).join('/') || '—'}`,
-              `mic ${media.audio.map((d) => d.label).join('/') || '—'}`
+              `VP ${window.innerWidth}×${window.innerHeight}  SCR ${screen.width}×${screen.height}  DPR ${window.devicePixelRatio}`,
+              cams.length ? cams.map((l, i) => `cam${cams.length > 1 ? i + 1 : ''} ${l}`).join('\n') : 'cam —',
+              mics.length ? mics.map((l, i) => `mic${mics.length > 1 ? i + 1 : ''} ${l}`).join('\n') : 'mic —'
             ].join('\n');
           }
 
