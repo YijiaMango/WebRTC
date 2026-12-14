@@ -2,15 +2,15 @@
 貼進 Script DAT callbacks — 純 TD，不用 bat
 
 自動:
-- WebSocket Server  ws://127.0.0.1:9988  ← ground 轉發感測
-- HTTP Server       http://127.0.0.1:8000/ground.html?auto=1  ← Web Render 開這個
+- WebSocket Server  ws://127.0.0.1:9988  ← Pages ground 轉發感測
+- HTTP Server       :8000  ← 只給 front/rear 滿版
 
-輸出（同層 parent）:
-- sensor_num    name/value 固定短別名通道（接 DAT to CHOP）
-- storage       scriptOp.fetch('latest') / fetch('flat') / fetch('primary')
+輸出: sensor_num（DAT to CHOP）
 
-Web Render URL:
-  http://127.0.0.1:8000/ground.html?auto=1
+TD 唯一三 URL:
+  https://yijiamango.github.io/WebRTC/ground.html?auto=1
+  http://127.0.0.1:8000/front.html
+  http://127.0.0.1:8000/rear.html
 """
 
 import json
@@ -617,12 +617,10 @@ def _http_handle(conn):
 					print('[td] html file', src)
 			if body is None:
 				msg = (
-					b'TD Script outdated or file missing.\n'
-					b'Repaste td_mqtt_script.py + Restart.\n'
-					b'URLs:\n'
-					b'  /rear.html\n'
-					b'  /front.html\n'
-					b'  /ground.html?auto=1\n'
+					b'missing file — repaste td_mqtt_script.py + Restart\n'
+					b'front: http://127.0.0.1:8000/front.html\n'
+					b'rear:  http://127.0.0.1:8000/rear.html\n'
+					b'hub:   https://yijiamango.github.io/WebRTC/ground.html?auto=1\n'
 				)
 				hdr = (
 					'HTTP/1.1 404 Not Found\r\n'
@@ -636,10 +634,10 @@ def _http_handle(conn):
 			ctype = 'text/html; charset=utf-8'
 		else:
 			msg = (
-				b'use:\n'
-				b'  /rear.html\n'
-				b'  /front.html\n'
-				b'  /ground.html?auto=1\n'
+				b'use only:\n'
+				b'  http://127.0.0.1:8000/front.html\n'
+				b'  http://127.0.0.1:8000/rear.html\n'
+				b'  https://yijiamango.github.io/WebRTC/ground.html?auto=1\n'
 			)
 			hdr = (
 				'HTTP/1.1 404 Not Found\r\n'
@@ -776,7 +774,7 @@ def onCook(scriptOp):
 		stage,
 		c,
 		n,
-		'http://127.0.0.1:%d/rear|front|hub.html' % HTTP_PORT,
+		'pages/ground + :%d/front|rear' % HTTP_PORT,
 		TABLE_NUM,
 		err
 	])
