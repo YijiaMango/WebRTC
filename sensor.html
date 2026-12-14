@@ -1072,11 +1072,18 @@
         const el = $('cameraInfo');
         if (!el) return;
         const s = state.camStats;
+        const rear = state.data && state.data.cameras && state.data.cameras.environment;
+        const front = state.data && state.data.cameras && state.data.cameras.user;
+        // 正反同尺寸 → 尺寸只寫一次
+        const cam = (rear && rear.width && rear.height) ? rear
+          : (front && front.width && front.height) ? front
+          : null;
         const parts = [];
-        const rf = s.rearFps > 0 ? Math.round(s.rearFps) : 0;
-        const ff = s.frontFps > 0 ? Math.round(s.frontFps) : 0;
-        if (rf && ff) parts.push(rf + 'fps', ff + 'fps');
-        else if (rf || ff) parts.push((rf || ff) + 'fps');
+        if (cam) parts.push(`${cam.width}×${cam.height}`);
+        const rf = s.rearFps > 0 ? s.rearFps : 0;
+        const ff = s.frontFps > 0 ? s.frontFps : 0;
+        const fps = Math.round(rf && ff ? (rf + ff) / 2 : (rf || ff || (cam && cam.frameRate) || 0));
+        if (fps > 0) parts.push(fps + 'fps');
         if (s.uplinkHz > 0) parts.push(s.uplinkHz + 'Hz');
         if (s.uplinkKbps > 0) parts.push(s.uplinkKbps + 'kB/s');
         el.textContent = parts.length ? parts.join(' · ') : '—';
