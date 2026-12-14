@@ -28,16 +28,19 @@
 - 畫面：WebRTC
 - 信令：WebSocket → Zrok `yijiamango{port}.share.zrok.io`
 
-**感測 → TD**
+**感測 → TD（建議：全在 TD 內）**
 
 ```
-sensor.html → MQTT wss://broker.emqx.io:8084/mqtt
-td-bridge.mjs（本機 Server :9988）← 訂閱同一 MQTT
-TD WebSocket DAT（Client）→ ws://127.0.0.1:9988
-Web Render → ground.html?auto=1（只看設備，可選）
+sensor.html → MQTT
+TD Text DAT 跑 td_mqtt_script.py → Table DAT「sensor_in」
+Web Render → ground.html?auto=1（可選看板）
 ```
 
-- TD WebSocket DAT 是 **Client**，不會聽 port；必須先跑 `啟動TD橋接.bat`
-- HTTPS 的 ground 頁無法當 Server，也不能穩定連本機 `ws://`；訊號走 bridge
+1. TD：Textport → `pip install paho-mqtt`
+2. 新建 Text DAT，貼上 `td_mqtt_script.py` 全文
+3. 看 Table DAT `sensor_in`
+
+備援（外面 bat）：`啟動TD橋接.bat` + WebSocket DAT Client `127.0.0.1:9988`
+
 - 身份：`deviceId`（localStorage）
-- 推 Pages：只覆寫 `sensor.html`／`ground.html`／bridge 相關，勿動 `index.html`
+- 推 Pages：只覆寫 `sensor.html`／`ground.html`，勿動 `index.html`
