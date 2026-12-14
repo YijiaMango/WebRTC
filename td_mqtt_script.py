@@ -630,7 +630,7 @@ def _http_handle(conn):
 					print('[td] html file', src)
 			if body is None:
 				msg = (
-					b'missing file — repaste td_mqtt_script.py + Restart\n'
+					b'missing file - repaste td_mqtt_script.py + Restart\n'
 					b'front: http://127.0.0.1:8000/front.html\n'
 					b'rear:  http://127.0.0.1:8000/rear.html\n'
 					b'hub:   https://yijiamango.github.io/WebRTC/ground.html?auto=1\n'
