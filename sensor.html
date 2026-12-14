@@ -1760,15 +1760,39 @@
           const hasVib = safeCheck(() => typeof n.vibrate === 'function', false);
           if ($('vibSupport')) $('vibSupport').textContent = hasVib ? 'OK' : 'NO';
 
-          // 能力旗標只進 probe，不佔底部列（跟 DEV 重複）
-          state.apiFlags = {
-            orient: safeCheck(() => 'DeviceOrientationEvent' in window),
-            motion: safeCheck(() => 'DeviceMotionEvent' in window),
-            geo: safeCheck(() => !!n.geolocation),
-            gum: safeCheck(() => typeof n.mediaDevices?.getUserMedia === 'function'),
-            vib: hasVib,
-            batt: safeCheck(() => typeof n.getBattery === 'function')
-          };
+          // 底部指示：全部可用 API（亮＝有、暗＝無／失效）
+          state.apiTiles = [
+            ['方向', safeCheck(() => 'DeviceOrientationEvent' in window)],
+            ['動作', safeCheck(() => 'DeviceMotionEvent' in window)],
+            ['方向權限', safeCheck(() => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')],
+            ['定位API', safeCheck(() => !!n.geolocation)],
+            ['相機API', safeCheck(() => typeof n.mediaDevices?.getUserMedia === 'function')],
+            ['震動API', hasVib],
+            ['電池API', safeCheck(() => typeof n.getBattery === 'function')],
+            ['燈光API', (() => {
+              try {
+                const t = state.cameraRear && state.cameraRear.getVideoTracks && state.cameraRear.getVideoTracks()[0];
+                return !!(t && typeof trackHasTorch === 'function' && trackHasTorch(t));
+              } catch (_) { return false; }
+            })()],
+            ['藍牙', safeCheck(() => !!n.bluetooth)],
+            ['USB', safeCheck(() => !!n.usb)],
+            ['序列埠', safeCheck(() => !!n.serial)],
+            ['NFC', safeCheck(() => 'NDEFReader' in window)],
+            ['螢幕擷取', safeCheck(() => typeof n.mediaDevices?.getDisplayMedia === 'function')],
+            ['手把', safeCheck(() => typeof n.getGamepads === 'function')],
+            ['通用感測', safeCheck(() => ('Accelerometer' in window) || ('Gyroscope' in window))],
+            ['絕對方位', safeCheck(() => 'AbsoluteOrientationSensor' in window)],
+            ['UA提示', !!hints],
+            ['WebGPU', !!n.gpu],
+            ['WebRTC', safeCheck(() => !!window.RTCPeerConnection)],
+            ['WebSocket', safeCheck(() => !!window.WebSocket)],
+            ['HID', safeCheck(() => !!n.hid)],
+            ['XR', safeCheck(() => !!n.xr)],
+            ['網速資訊', !!conn],
+            ['安全環境', !!isSec]
+          ];
+          state.apiFlags = Object.fromEntries(state.apiTiles);
 
           paintLiveFlags();
 
@@ -2489,6 +2513,7 @@
         if (!el) return;
         const tile = (k, v) =>
           `<div class="tile bool" title="${k}"><small>${k}</small><i class="box${v ? ' on' : ''}" aria-hidden="true"></i></div>`;
+        // 即時狀態 + 全部 API 能力（用來檢查失效）
         const live = [
           ['鏡頭', !!(state.cameraRear || state.cameraFront || state.camera)],
           ['姿態', !!state.motion],
@@ -2497,7 +2522,8 @@
           ['燈光', !!state.torchOn],
           ['上報', !!state.linkOn]
         ];
-        el.innerHTML = live.map(([k, v]) => tile(k, !!v)).join('');
+        const apis = Array.isArray(state.apiTiles) ? state.apiTiles : [];
+        el.innerHTML = live.concat(apis).map(([k, v]) => tile(k, !!v)).join('');
       }
 
       function setTorchUi(on) {
