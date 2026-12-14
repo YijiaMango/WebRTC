@@ -810,6 +810,10 @@
         camAr: null,   // 正反鏡頭共用預覽比例
         starting: false,
         armed: false,  // 已啟動；點任意處只觸發一次直到停止
+        rtcPc: null,   // 影像 → Ground（MQTT 信令）
+        rtcMaking: false,
+        rtcCams: [],
+        rtcLastOffer: 0,
         torchOn: false,
         camStats: {
           rearFrames: 0,
@@ -961,6 +965,134 @@
 
       function topicPresence(id) {
         return `${TOPIC_ROOT}/presence/${id}`;
+      }
+
+      function topicRtc(id) {
+        return `${TOPIC_ROOT}/rtc/${id}`;
+      }
+
+      const RTC_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+
+      function rtcPublish(obj) {
+        const id = state.deviceId || ensureDeviceId();
+        if (!state.mqtt || !state.linkOn) return;
+        try {
+          state.mqtt.publish(topicRtc(id), JSON.stringify({
+            v: 1,
+            from: 'phone',
+            raid: id,
+            ts: Date.now(),
+            ...obj
+          }), { qos: 0, retain: false });
+        } catch (_) {}
+      }
+
+      function rtcClose() {
+        const pc = state.rtcPc;
+        state.rtcPc = null;
+        state.rtcMaking = false;
+        state.rtcCams = [];
+        if (pc) {
+          try { pc.onicecandidate = null; pc.onconnectionstatechange = null; } catch (_) {}
+          try { pc.close(); } catch (_) {}
+        }
+        rtcPublish({ type: 'bye' });
+      }
+
+      function rtcHasVideo() {
+        const rear = state.cameraRear && state.cameraRear.getVideoTracks().some((t) => t.readyState === 'live');
+        const front = state.cameraFront && state.cameraFront.getVideoTracks().some((t) => t.readyState === 'live');
+        return !!(rear || front);
+      }
+
+      async function rtcMakeOffer(reason) {
+        if (state.rtcMaking || !state.linkOn || !rtcHasVideo()) return;
+        if (state.rtcPc) {
+          const st = state.rtcPc.connectionState;
+          if (st === 'connected' || st === 'connecting') return;
+          rtcClose();
+        }
+        const now = Date.now();
+        if (now - state.rtcLastOffer < 2200) return;
+        state.rtcLastOffer = now;
+        state.rtcMaking = true;
+        try {
+          const pc = new RTCPeerConnection({ iceServers: RTC_ICE });
+          state.rtcPc = pc;
+          const cams = [];
+          const add = (stream, face) => {
+            if (!stream) return;
+            const track = stream.getVideoTracks().find((t) => t.readyState === 'live');
+            if (!track) return;
+            try { track.contentHint = 'motion'; } catch (_) {}
+            pc.addTrack(track, stream);
+            cams.push(face);
+          };
+          add(state.cameraRear, 'rear');
+          add(state.cameraFront, 'front');
+          if (!cams.length) {
+            rtcClose();
+            return;
+          }
+          state.rtcCams = cams;
+          pc.onicecandidate = (ev) => {
+            if (!ev.candidate) return;
+            rtcPublish({ type: 'ice', candidate: ev.candidate.toJSON() });
+          };
+          pc.onconnectionstatechange = () => {
+            const st = pc.connectionState;
+            log('RTC ' + st + (reason ? ' (' + reason + ')' : ''));
+            if (st === 'failed' || st === 'closed' || st === 'disconnected') {
+              if (state.rtcPc === pc) {
+                state.rtcPc = null;
+                // ground 會再 want；短暫斷線不立刻刷 bye 洗版
+              }
+            }
+            if (st === 'connected') toast('影像已連到 Ground', 'ok');
+          };
+          const offer = await pc.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: false });
+          await pc.setLocalDescription(offer);
+          rtcPublish({
+            type: 'offer',
+            sdp: pc.localDescription,
+            cams
+          });
+          log('RTC offer cams=' + cams.join(','));
+        } catch (e) {
+          log('RTC offer fail: ' + ((e && e.message) || e));
+          rtcClose();
+        } finally {
+          state.rtcMaking = false;
+        }
+      }
+
+      async function rtcHandleMsg(msg) {
+        if (!msg || msg.from === 'phone') return;
+        if (msg.type === 'want') {
+          await rtcMakeOffer('want');
+          return;
+        }
+        if (msg.type === 'answer' && msg.sdp && state.rtcPc) {
+          try {
+            const desc = msg.sdp;
+            if (state.rtcPc.signalingState === 'have-local-offer') {
+              await state.rtcPc.setRemoteDescription(desc);
+            }
+          } catch (e) {
+            log('RTC answer: ' + ((e && e.message) || e));
+          }
+          return;
+        }
+        if (msg.type === 'ice' && msg.candidate && state.rtcPc) {
+          try {
+            await state.rtcPc.addIceCandidate(msg.candidate);
+          } catch (_) {}
+        }
+      }
+
+      function rtcKick() {
+        if (!rtcHasVideo() || !state.linkOn) return;
+        rtcMakeOffer('kick');
       }
 
       function setLinkUi(on) {
@@ -1261,6 +1393,7 @@
 
       function linkDisconnect(silent = false) {
         const id = state.deviceId || ensureDeviceId();
+        rtcClose();
         if (state.mqtt && state.linkOn) {
           // 即時 bye（不 retain）＋清空 retained，避免 ground 重開吃到舊 ID
           mqttPublish(topicPresence(id), {
@@ -1304,6 +1437,7 @@
         state.mqtt = client;
         client.on('connect', () => {
           setLinkUi(true);
+          try { client.subscribe(topicRtc(id), { qos: 0 }); } catch (_) {}
           // 清 presence＋device 的 retained，再發不 retain 的 hello／telemetry
           clearMqttRetain(id);
           mqttPublish(topicPresence(id), {
@@ -1318,8 +1452,15 @@
             data: { aspect: deviceAspectInfo(), screen: deviceAspectInfo() }
           }, false);
           uplink(true);
+          rtcKick();
           log('Link connected id=' + id);
           toast('已上報 RAID ' + id, 'ok');
+        });
+        client.on('message', (topic, buf) => {
+          if (!String(topic || '').includes('/rtc/')) return;
+          let msg = null;
+          try { msg = JSON.parse(buf.toString()); } catch (_) { return; }
+          rtcHandleMsg(msg);
         });
         client.on('reconnect', () => {
           if ($('linkState')) $('linkState').textContent = '…';
@@ -3380,6 +3521,7 @@
       // 全部停止
       function stopAll() {
         state.armed = false;
+        rtcClose();
         motionStop(false);
         cameraStop(false);
         micStop(false);
@@ -3559,8 +3701,9 @@
 
           try { await battery(false); } catch (_) {}
           scan();
-          // 感測啟動後自動以 RAID 上報給地端／TD
+          // 感測啟動後自動以 RAID 上報給地端／TD；相機就緒後踢 WebRTC 影像
           try { linkConnect(); } catch (e) { fails.push('上報：' + ((e && e.message) || e)); }
+          try { setTimeout(() => rtcKick(), 400); } catch (_) {}
           if (fails.length) {
             log(fails.join(' | '));
             toast(fails.join('；'), fails.some((f) => /相機/.test(f)) ? 'err' : 'info');

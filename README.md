@@ -32,17 +32,18 @@
 
 ```
 sensor.html → MQTT (emqx)
-TD Script DAT = td_mqtt_script.py
-  ├─ WS :9988  ← ground 轉發
-  ├─ HTTP :8000/ground.html?auto=1
-  └─ Table DAT sensor_num   ← name/value（DAT to CHOP）
-Web Render URL = http://127.0.0.1:8000/ground.html?auto=1
+  ├─ telemetry  yijia/sensorhub/dev/{raid}
+  └─ WebRTC 信令 yijia/sensorhub/rtc/{raid}  → 雙鏡影像
+ground.html?auto=1（TD :8000 或 Pages）
+  ├─ 顯示前後鏡頭 <video>
+  └─ WS → TD :9988 感測
+TD Script = td_mqtt_script.py → sensor_num（DAT to CHOP）
 ```
 
-1. Script DAT callbacks **整份重貼** `td_mqtt_script.py` → Pulse `Restart Servers`
-2. 狀態列出現 `run` / `ws:9988 http:8000`
-3. Web Render 開上面 URL → `clients` ≥ 1
-4. 手機開 SensorHub（點任意處啟動）→ `sensor_num` 有資料
+1. Script DAT 貼 `td_mqtt_script.py` → Restart（本機優先吃 `APP/WebRTC/ground.html`）
+2. Web Render／Chrome：`http://127.0.0.1:8000/ground.html?auto=1`
+3. 手機 HTTPS SensorHub 點任意處啟動（相機＋上報）
+4. Ground 卡上出現 REAR／FRONT；`RTC CONNECTED`＝影像通
 
 **TD 取數**
 
@@ -50,6 +51,7 @@ Web Render URL = http://127.0.0.1:8000/ground.html?auto=1
 |--------|--------|
 | CHOP 通道 | `sensor_num` → DAT to CHOP（Channel per Row，First Column = names） |
 | 完整包／主設備 dict | `op('script1').fetch('latest')` / `fetch('flat')['alpha']` |
+| 影像 | Ground 頁 `<video>`（先看畫面；之後再接進 TD Video） |
 
 常用通道（對齊訊號欄順序）：`micPct micRms` → `alpha beta gamma ax ay az gx gy gz` → `absAlpha absBeta absGamma compass` → `lat lon gpsAcc alt gpsSpeed gpsHeading` → `ptrX ptrY ptrP` → `temp batt charging torch` → `camRearW camFrontW`…
 

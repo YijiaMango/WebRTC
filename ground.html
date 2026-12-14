@@ -231,6 +231,47 @@
       color: var(--stage-500);
       font-size: 12px;
     }
+    .vids {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .vid {
+      position: relative;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #0a0908;
+      aspect-ratio: 3 / 4;
+      border: 1px solid rgba(61, 52, 43, 0.55);
+    }
+    .vid video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      background: #0a0908;
+    }
+    .vid .tag {
+      position: absolute;
+      left: 6px;
+      top: 6px;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(18, 16, 14, 0.72);
+      color: var(--stage-300);
+    }
+    .vid.on .tag { color: var(--ok); }
+    .rtc-pill {
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 10px;
+      color: var(--stage-500);
+      margin-top: 6px;
+    }
+    .rtc-pill.on { color: var(--ok); }
   </style>
 </head>
 <body>
@@ -292,16 +333,136 @@
       const FRESH_MS = 3000; // 包太舊直接丟（雙保險；retained 另擋）
       const $ = (id) => document.getElementById(id);
 
+      const RTC_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
       const hub = {
         mqtt: null,
         td: null,
         devices: Object.create(null),
         order: [], // 首次出現順序鎖定，之後不重排
+        rtc: Object.create(null), // raid -> { pc, cams, tracki, state }
         fwdCount: 0,
         fwdWindow: 0,
         listening: false
       };
       window.YijiaGroundHub = hub;
+
+      function topicRtc(id) {
+        return `${TOPIC_ROOT}/rtc/${id}`;
+      }
+
+      function rtcPublish(id, obj) {
+        if (!hub.mqtt || !hub.listening) return;
+        try {
+          hub.mqtt.publish(topicRtc(id), JSON.stringify({
+            v: 1,
+            from: 'ground',
+            raid: id,
+            ts: Date.now(),
+            ...obj
+          }), { qos: 0, retain: false });
+        } catch (_) {}
+      }
+
+      function rtcClose(id, sendBye) {
+        id = String(id || '');
+        const slot = hub.rtc[id];
+        if (!slot) return;
+        delete hub.rtc[id];
+        if (slot.pc) {
+          try { slot.pc.onicecandidate = null; slot.pc.ontrack = null; slot.pc.onconnectionstatechange = null; } catch (_) {}
+          try { slot.pc.close(); } catch (_) {}
+        }
+        const el = document.querySelector(`#devices [data-id="${CSS.escape(id)}"]`);
+        if (el) {
+          el.querySelectorAll('video').forEach((v) => { try { v.srcObject = null; } catch (_) {} });
+          const pill = el.querySelector('[data-rtc]');
+          if (pill) { pill.textContent = 'RTC —'; pill.classList.remove('on'); }
+          el.querySelectorAll('.vid').forEach((n) => n.classList.remove('on'));
+        }
+        if (sendBye) rtcPublish(id, { type: 'bye' });
+      }
+
+      function rtcCloseAll() {
+        Object.keys(hub.rtc).forEach((id) => rtcClose(id, true));
+      }
+
+      function bindRemoteVideo(id, face, stream) {
+        const el = document.querySelector(`#devices [data-id="${CSS.escape(id)}"]`);
+        if (!el) return;
+        const v = el.querySelector(`video[data-cam="${face}"]`);
+        if (!v) return;
+        v.srcObject = stream;
+        v.play().catch(() => {});
+        const wrap = v.closest('.vid');
+        if (wrap) wrap.classList.add('on');
+      }
+
+      async function rtcAcceptOffer(id, msg) {
+        id = String(id);
+        if (!msg || !msg.sdp) return;
+        rtcClose(id, false);
+        const cams = Array.isArray(msg.cams) && msg.cams.length ? msg.cams.slice() : ['rear', 'front'];
+        const pc = new RTCPeerConnection({ iceServers: RTC_ICE });
+        const slot = { pc, cams, tracki: 0, state: 'offer' };
+        hub.rtc[id] = slot;
+        pc.ontrack = (ev) => {
+          const face = slot.cams[slot.tracki] || (slot.tracki === 0 ? 'rear' : 'front');
+          slot.tracki += 1;
+          const stream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
+          bindRemoteVideo(id, face, stream);
+        };
+        pc.onicecandidate = (ev) => {
+          if (!ev.candidate) return;
+          rtcPublish(id, { type: 'ice', candidate: ev.candidate.toJSON() });
+        };
+        pc.onconnectionstatechange = () => {
+          slot.state = pc.connectionState;
+          const el = document.querySelector(`#devices [data-id="${CSS.escape(id)}"] [data-rtc]`);
+          if (el) {
+            el.textContent = 'RTC ' + (pc.connectionState || '—').toUpperCase();
+            el.classList.toggle('on', pc.connectionState === 'connected');
+          }
+          if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+            if (hub.rtc[id] && hub.rtc[id].pc === pc) delete hub.rtc[id];
+          }
+        };
+        try {
+          await pc.setRemoteDescription(msg.sdp);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          rtcPublish(id, { type: 'answer', sdp: pc.localDescription });
+        } catch (e) {
+          console.warn('[ground rtc]', e);
+          rtcClose(id, false);
+        }
+      }
+
+      async function rtcHandle(id, msg) {
+        if (!msg || msg.from === 'ground') return;
+        id = String(id || msg.raid || '');
+        if (!id) return;
+        if (msg.type === 'offer') {
+          await rtcAcceptOffer(id, msg);
+          return;
+        }
+        if (msg.type === 'ice' && msg.candidate) {
+          const slot = hub.rtc[id];
+          if (!slot || !slot.pc) return;
+          try { await slot.pc.addIceCandidate(msg.candidate); } catch (_) {}
+          return;
+        }
+        if (msg.type === 'bye') {
+          rtcClose(id, false);
+        }
+      }
+
+      function rtcWant(id) {
+        id = String(id || '');
+        if (!id || !hub.listening) return;
+        const slot = hub.rtc[id];
+        if (slot && slot.pc && (slot.pc.connectionState === 'connected' || slot.pc.connectionState === 'connecting')) return;
+        rtcPublish(id, { type: 'want' });
+      }
 
       function setDot(id, on, warn) {
         const el = $(id);
@@ -321,6 +482,7 @@
       function removeDevice(id, reason) {
         id = String(id || '');
         if (!id || !hub.devices[id]) return;
+        rtcClose(id, true);
         delete hub.devices[id];
         hub.order = hub.order.filter((x) => x !== id);
         const el = document.querySelector(`#devices [data-id="${CSS.escape(id)}"]`);
@@ -425,8 +587,25 @@
           </div>`;
       }
 
+      function ensureCardShell(root, d) {
+        let el = root.querySelector(`[data-id="${CSS.escape(d.id)}"]`);
+        if (el) return el;
+        el = document.createElement('article');
+        el.className = 'card';
+        el.dataset.id = d.id;
+        el.innerHTML = `
+          <div data-meta></div>
+          <div class="vids">
+            <div class="vid" data-face="rear"><video data-cam="rear" autoplay playsinline muted></video><span class="tag">REAR</span></div>
+            <div class="vid" data-face="front"><video data-cam="front" autoplay playsinline muted></video><span class="tag">FRONT</span></div>
+          </div>
+          <div class="rtc-pill" data-rtc>RTC —</div>`;
+        root.appendChild(el);
+        return el;
+      }
+
       function renderDevices() {
-        // 固定 hub.order 首次出現順序，上線/離線/更新都不重排
+        // 固定 hub.order；更新 meta 不拆 video（避免 RTC 畫面被洗掉）
         const list = hub.order.map((id) => hub.devices[id]).filter(Boolean);
         const online = list.filter((d) => d.online).length;
         $('nOnline').textContent = String(online);
@@ -435,22 +614,28 @@
 
         const root = $('devices');
         if (!list.length) {
+          rtcCloseAll();
           root.innerHTML = '<div class="empty" id="empty">尚無設備</div>';
           return;
         }
         const empty = $('empty');
         if (empty) empty.remove();
 
-        list.forEach((d) => {
-          let el = root.querySelector(`[data-id="${CSS.escape(d.id)}"]`);
-          if (!el) {
-            el = document.createElement('article');
-            el.className = 'card';
-            el.dataset.id = d.id;
-            root.appendChild(el);
+        const keep = new Set(list.map((d) => d.id));
+        [...root.querySelectorAll('[data-id]')].forEach((node) => {
+          if (!keep.has(node.dataset.id)) {
+            rtcClose(node.dataset.id, true);
+            node.remove();
           }
+        });
+
+        list.forEach((d) => {
+          const el = ensureCardShell(root, d);
           el.classList.toggle('offline', !d.online);
-          el.innerHTML = cardHtml(d);
+          const meta = el.querySelector('[data-meta]');
+          if (meta) meta.innerHTML = cardHtml(d);
+          const live = d.live || {};
+          if (live.cameraRear || live.cameraFront || live.camera) rtcWant(d.id);
         });
       }
 
@@ -519,6 +704,7 @@
 
       function stopAll() {
         hub.listening = false;
+        rtcCloseAll();
         try { if (hub.mqtt) hub.mqtt.end(true); } catch (_) {}
         hub.mqtt = null;
         try { if (hub.td) hub.td.close(); } catch (_) {}
@@ -547,6 +733,7 @@
         // 開機清空，不要把上次／retained 舊設備先畫出來
         hub.devices = Object.create(null);
         hub.order = [];
+        rtcCloseAll();
         renderDevices();
         connectTd(); // 不等 MQTT，立刻握手 TD
         $('mqttState').textContent = 'MQTT …';
@@ -565,6 +752,7 @@
           $('mqttState').textContent = 'MQTT ON';
           client.subscribe(sub, { qos: 0 });
           if (!hub.td || hub.td.readyState !== WebSocket.OPEN) connectTd();
+          Object.keys(hub.devices).forEach((id) => rtcWant(id));
         });
         client.on('message', (topic, buf, packet) => {
           // broker retained 舊設備：一律不畫、不轉 TD（只吃即時包）
@@ -572,6 +760,12 @@
           let msg = null;
           try { msg = JSON.parse(buf.toString()); } catch (_) { return; }
           if (!msg || typeof msg !== 'object') return;
+          // WebRTC 信令：不走感測 freshness／不轉 TD
+          const rtcM = String(topic || '').match(/\/rtc\/([^/]+)$/);
+          if (rtcM) {
+            rtcHandle(rtcM[1], msg);
+            return;
+          }
           const presence = /\/presence\//.test(topic);
           const gone = msg.kind === 'bye' || msg.online === false;
           // 純 presence hello 不建卡，等 telemetry；bye 仍處理
@@ -687,6 +881,13 @@
           prune();
           $('nRate').textContent = String(hub.fwdWindow);
           hub.fwdWindow = 0;
+          if (hub.listening) {
+            Object.values(hub.devices).forEach((d) => {
+              if (!d || !d.online) return;
+              const live = d.live || {};
+              if (live.cameraRear || live.cameraFront || live.camera) rtcWant(d.id);
+            });
+          }
         }, 1000);
         if (wantAuto(q)) {
           hub.listening = true;
