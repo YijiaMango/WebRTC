@@ -62,6 +62,8 @@ _accept_thread = None
 _http_thread = None
 _ground_html = None
 _mqtt_js = None
+_script_path = None
+_cook_pending = False
 
 
 def _set(status=None, stage=None, error=None):
@@ -289,6 +291,32 @@ def _flush_tables(scriptOp):
 			pass
 
 
+def _request_cook():
+	"""WS 執行緒收包後排程主線程 cook，否則表會停在舊值。"""
+	global _cook_pending
+	path = _script_path
+	if not path:
+		return
+	with _lock:
+		if _cook_pending:
+			return
+		_cook_pending = True
+	# TouchDesigner: 背景執行緒勿直接改 OP，用 run() 丟回主執行緒
+	cmd = (
+		"try:\n"
+		"\to = op(%r)\n"
+		"\tif o is not None:\n"
+		"\t\to.cook(force=True)\n"
+		"except Exception:\n"
+		"\tpass\n"
+	) % path
+	try:
+		run(cmd, delayFrames=0)
+	except Exception:
+		with _lock:
+			_cook_pending = False
+
+
 def _ingest(obj):
 	global _dirty
 	if not isinstance(obj, dict):
@@ -322,6 +350,7 @@ def _ingest(obj):
 				merged['device'] = dv
 			_latest[did] = merged
 		_dirty = True
+	_request_cook()
 
 
 def _local_cands(name):
@@ -616,6 +645,10 @@ def onPulse(par):
 
 
 def onCook(scriptOp):
+	global _script_path, _cook_pending
+	_script_path = scriptOp.path
+	with _lock:
+		_cook_pending = False
 	_start_servers()
 	_flush_tables(scriptOp)
 	with _lock:
