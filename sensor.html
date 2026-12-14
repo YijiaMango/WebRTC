@@ -1842,18 +1842,15 @@
       function refreshCamUi() {
         const rear = state.data && state.data.cameras && state.data.cameras.environment;
         const front = state.data && state.data.cameras && state.data.cameras.user;
-        const bits = [];
-        if (rear) bits.push('後' + (rear.width && rear.height ? ` ${rear.width}×${rear.height}` : ''));
-        if (front) bits.push('前' + (front.width && front.height ? ` ${front.width}×${front.height}` : ''));
-        if ($('cameraInfo')) {
-          $('cameraInfo').textContent = bits.length
-            ? (`edge${state.longEdge || 512} · ` + bits.join(' · '))
-            : ('edge' + (state.longEdge || 512));
-        }
+        let label = 'off';
+        if (rear && front) label = '雙鏡';
+        else if (rear) label = '後';
+        else if (front) label = '前';
+        if ($('cameraInfo')) $('cameraInfo').textContent = label;
         const tag = $('cameraTag');
         if (tag) {
-          if (bits.length) {
-            tag.textContent = rear && front ? '雙鏡' : (rear ? '後' : '前');
+          if (rear || front) {
+            tag.textContent = label === 'off' ? 'LIVE' : label;
             tag.classList.remove('hidden');
           } else {
             tag.classList.add('hidden');
