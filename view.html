@@ -20,10 +20,11 @@
       inset: 0;
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: cover; /* TD Web Render 滿版裁切 */
       background: #000;
       display: block;
     }
+    #shot.contain { object-fit: contain; }
     #hud {
       position: fixed;
       left: 10px;
@@ -40,6 +41,7 @@
     }
     #hud.on { color: #6ee7b7; }
     #hud.err { color: #fda4af; }
+    #hud.hide { display: none; }
   </style>
 </head>
 <body>
@@ -69,6 +71,8 @@
       if (cam === 'user' || cam === '前') cam = 'front';
       if (cam !== 'front') cam = 'rear';
       const wantRaid = (q.get('raid') || q.get('id') || '').trim();
+      const fit = String(q.get('fit') || 'cover').toLowerCase();
+      const showHud = !(q.get('hud') === '0' || q.get('hud') === 'off' || q.get('clean') === '1');
       const hud = document.getElementById('hud');
       const shot = document.getElementById('shot');
       let blobUrl = null;
@@ -76,8 +80,11 @@
       let mqttClient = null;
 
       document.title = cam === 'front' ? 'FRONT · Yijia' : 'REAR · Yijia';
+      if (fit === 'contain') shot.classList.add('contain');
+      if (!showHud) hud.classList.add('hide');
 
       function setHud(text, cls) {
+        if (!showHud) return;
         hud.textContent = text;
         hud.className = cls || '';
       }

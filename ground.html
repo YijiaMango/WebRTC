@@ -276,13 +276,18 @@
       margin-top: 6px;
     }
     .rtc-pill.on { color: var(--ok); }
+    /* 純 OSC Hub：不顯示鏡頭預覽 */
+    body.osc-only .vids,
+    body.osc-only .rtc-pill { display: none !important; }
+    body.osc-only .grid { grid-template-columns: 1fr; }
+    body.osc-only .brand .p::after { content: ' · OSC'; }
   </style>
 </head>
 <body>
   <div class="shell">
     <header class="top">
       <div class="brand"><span class="y">Yijia</span> <span class="p">Ground Hub</span></div>
-      <div class="ver">v.261214-frame</div>
+      <div class="ver">v.261214-osc</div>
       <span class="pill"><i class="dot" id="mqttDot"></i><span id="mqttState">MQTT OFF</span></span>
       <span class="pill"><i class="dot" id="tdDot"></i><span id="tdState">TD OFF</span></span>
     </header>
@@ -358,7 +363,8 @@
         rtc: Object.create(null), // raid -> { pc, cams, tracki, state, t0 }
         fwdCount: 0,
         fwdWindow: 0,
-        listening: false
+        listening: false,
+        oscOnly: false // 純 OSC：不訂閱 frame／不畫鏡頭
       };
       window.YijiaGroundHub = hub;
 
@@ -760,7 +766,7 @@
           const meta = el.querySelector('[data-meta]');
           if (meta) meta.innerHTML = cardHtml(d);
           // 有設備在線就催 offer（不依賴 live 旗標）
-          if (d.online) rtcWant(d.id);
+          if (d.online && !hub.oscOnly) rtcWant(d.id);
         });
       }
 
@@ -871,13 +877,17 @@
           keepalive: 30
         });
         hub.mqtt = client;
-        const sub = `${TOPIC_ROOT}/#`;
         client.on('connect', () => {
           setDot('mqttDot', true);
           $('mqttState').textContent = 'MQTT ON';
-          client.subscribe(sub, { qos: 0 });
+          if (hub.oscOnly) {
+            client.subscribe(`${TOPIC_ROOT}/dev/#`, { qos: 0 });
+            client.subscribe(`${TOPIC_ROOT}/presence/#`, { qos: 0 });
+          } else {
+            client.subscribe(`${TOPIC_ROOT}/#`, { qos: 0 });
+          }
           if (!hub.td || hub.td.readyState !== WebSocket.OPEN) connectTd();
-          Object.keys(hub.devices).forEach((id) => rtcWant(id));
+          if (!hub.oscOnly) Object.keys(hub.devices).forEach((id) => rtcWant(id));
         });
         client.on('message', (topic, buf, packet) => {
           // broker retained 舊設備：一律不畫、不轉 TD（只吃即時包）
@@ -885,7 +895,7 @@
           // MQTT JPEG 雙鏡（主畫面路徑；不走 JSON）
           const fm = String(topic || '').match(/\/frame\/([^/]+)\/(rear|front)$/);
           if (fm) {
-            applyMqttFrame(fm[1], fm[2], buf);
+            if (!hub.oscOnly) applyMqttFrame(fm[1], fm[2], buf);
             return;
           }
           let msg = null;
@@ -1004,6 +1014,13 @@
 
       function boot() {
         const q = new URLSearchParams(location.search);
+        hub.oscOnly = q.get('osc') === '1' || q.get('pure') === '1' || q.get('mode') === 'osc';
+        if (hub.oscOnly) {
+          document.body.classList.add('osc-only');
+          document.title = 'Yijia OSC Hub · TD';
+          const ver = document.querySelector('.ver');
+          if (ver) ver.textContent = 'v.261214-osc';
+        }
         if (q.get('td')) $('tdUrl').value = q.get('td');
         $('listen').addEventListener('click', listen);
         $('stop').addEventListener('click', stopAll);
@@ -1012,7 +1029,7 @@
           prune();
           $('nRate').textContent = String(hub.fwdWindow);
           hub.fwdWindow = 0;
-          if (hub.listening) {
+          if (hub.listening && !hub.oscOnly) {
             Object.values(hub.devices).forEach((d) => {
               if (d && d.online) rtcWant(d.id);
             });

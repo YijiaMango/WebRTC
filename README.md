@@ -7,8 +7,17 @@
 | 影音入口 | https://yijiamango.github.io/WebRTC/ |
 | SensorHub（手機） | https://yijiamango.github.io/WebRTC/sensor.html?edge=512 |
 | GroundHub（地端） | https://yijiamango.github.io/WebRTC/ground.html?auto=1 |
-| 純畫面・後 | https://yijiamango.github.io/WebRTC/rear.html |
-| 純畫面・前 | https://yijiamango.github.io/WebRTC/front.html |
+| TD 滿版後 | http://127.0.0.1:8000/rear.html （Pages: …/rear.html） |
+| TD 滿版前 | http://127.0.0.1:8000/front.html |
+| TD 純 OSC Hub | http://127.0.0.1:8000/hub.html |
+
+**TD 三路 Web Render**
+
+| Web Render | URL |
+|------------|-----|
+| 滿版後 | `http://127.0.0.1:8000/rear.html` |
+| 滿版前 | `http://127.0.0.1:8000/front.html` |
+| 純 OSC Hub | `http://127.0.0.1:8000/hub.html` |
 
 ## 本機檔（主程式）
 
