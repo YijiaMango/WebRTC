@@ -149,9 +149,9 @@
     .main {
       min-height: 0;
       display: grid;
-      /* CAM後上/前下=欄1；LIVE=2–3；DEV/布林=1–3 */
+      /* CAM後上/前下=欄1；OSC=2–3；DEV=1–3 */
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto minmax(0, 1fr);
       gap: 4px;
     }
     .panel {
@@ -214,18 +214,6 @@
       /* DEV：1–3 */
       grid-column: 1 / 4;
       grid-row: 2;
-    }
-    .flags {
-      /* 布林：1–3 */
-      grid-column: 1 / 4;
-      grid-row: 3;
-      flex-direction: row;
-      align-items: stretch;
-      padding: 4px 5px;
-    }
-    .flags > .tiles {
-      flex: 1 1 auto;
-      width: 100%;
     }
     .previewbox {
       position: relative;
@@ -733,9 +721,6 @@
         <div id="powerInfo" class="hidden"></div>
       </section>
 
-      <section class="panel flags hit">
-        <div class="tiles bool-tiles hit" id="overview"></div>
-      </section>
     </div>
   </div>
 
@@ -2670,20 +2655,7 @@
       }
 
       function paintLiveFlags() {
-        const el = $('overview');
-        if (!el) return;
-        const tile = (k, v) =>
-          `<div class="tile bool" title="${k}"><small>${k}</small><i class="box${v ? ' on' : ''}" aria-hidden="true"></i></div>`;
-        // 底欄只留即時開關；能力說明在 DEV
-        const live = [
-          ['鏡頭', !!(state.cameraRear || state.cameraFront || state.camera)],
-          ['姿態', !!state.motion],
-          ['麥克', !!state.mic],
-          ['定位', state.gps !== null],
-          ['燈光', !!state.torchOn],
-          ['上報', !!state.linkOn]
-        ];
-        el.innerHTML = live.map(([k, v]) => tile(k, !!v)).join('');
+        /* 底欄即時狀態已移除；狀態改看 OSC／DEV／上報 */
       }
 
       function setTorchUi(on) {
