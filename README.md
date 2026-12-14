@@ -1,14 +1,13 @@
 ﻿# YijiaMango WebRTC
 
-## TD 唯一三個 Web Render URL
+## 唯一網址表
 
 | 用途 | URL |
 |------|-----|
+| 手機 SensorHub | https://yijiamango.github.io/WebRTC/sensor.html?edge=512 |
 | 純感測／OSC Hub | https://yijiamango.github.io/WebRTC/ground.html?auto=1 |
 | 滿版前 | http://127.0.0.1:8000/front.html |
 | 滿版後 | http://127.0.0.1:8000/rear.html |
-
-手機：https://yijiamango.github.io/WebRTC/sensor.html?edge=512
 
 ## 本機源檔
 
