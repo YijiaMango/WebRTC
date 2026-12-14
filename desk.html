@@ -82,13 +82,16 @@
       const ROOT = 'yijia/sensorhub';
       const LS = 'yijia.desk.raid';
       const $ = (id) => document.getElementById(id);
+      const q = new URLSearchParams(location.search);
+      const edgeQ = parseInt(q.get('edge') || q.get('long') || '512', 10);
       const state = {
         mqtt: null,
         raid: '',
         cam: null,
         screen: null,
         timer: null,
-        canvas: null
+        canvas: null,
+        edge: Number.isFinite(edgeQ) && edgeQ >= 64 ? edgeQ : 512
       };
 
       function ensureRaid() {
@@ -174,8 +177,9 @@
         if (!state.mqtt || !video || !video.videoWidth || video.readyState < 2) return;
         let c = state.canvas;
         if (!c) { c = document.createElement('canvas'); state.canvas = c; }
-        const maxW = face === 'screen' ? 960 : 480;
-        const scale = Math.min(1, maxW / video.videoWidth);
+        const long = Math.max(video.videoWidth, video.videoHeight);
+        const maxEdge = face === 'screen' ? Math.max(state.edge, 720) : state.edge;
+        const scale = Math.min(1, maxEdge / long);
         const w = Math.max(2, Math.round(video.videoWidth * scale));
         const h = Math.max(2, Math.round(video.videoHeight * scale));
         if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
