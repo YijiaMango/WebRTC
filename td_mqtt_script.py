@@ -293,7 +293,27 @@ def _flush_tables(scriptOp):
 		f['ts'] = pack.get('ts', '')
 		flat_rows.append((did, f))
 
-	# 2) 攤平寬表（每設備一列）
+	# 2) 主設備數值輕濾 → sensor_num / flat / storage
+	primary_id, primary_flat = _pick_primary(rows)
+	smoothed = {}
+	if primary_id is not None:
+		for k, v in primary_flat.items():
+			if isinstance(v, bool):
+				smoothed[k] = 1 if v else 0
+			elif _is_num(v):
+				smoothed[k] = _filter_val(primary_id, k, v)
+			else:
+				smoothed[k] = v
+		for i, (did, f) in enumerate(flat_rows):
+			if str(did) != str(primary_id):
+				continue
+			nf = dict(f)
+			for k in _NUM_PRIORITY:
+				if k in smoothed and _is_num(smoothed[k]):
+					nf[k] = smoothed[k]
+			flat_rows[i] = (did, nf)
+			break
+
 	keys = []
 	seen = set()
 	for pref in ('raid', 'deviceId', 'label', 'ts') + tuple(_NUM_PRIORITY):
@@ -311,33 +331,6 @@ def _flush_tables(scriptOp):
 	for _, f in flat_rows:
 		tflat.appendRow([('' if f.get(k) is None else str(f.get(k))) for k in keys])
 
-	# 3) 主設備數值 name/value → DAT to CHOP（Channel per Row）
-	primary_id, primary_flat = _pick_primary(rows)
-	# 優先欄＋其餘數值：自動輕濾後再寫出／給 CHOP
-	smoothed = {}
-	if primary_id is not None:
-		for k, v in primary_flat.items():
-			if isinstance(v, bool):
-				smoothed[k] = 1 if v else 0
-			elif _is_num(v):
-				smoothed[k] = _filter_val(primary_id, k, v)
-			else:
-				smoothed[k] = v
-		# flat 寬表裡主設備列也套同樣濾波（優先數值欄）
-		for i, (did, f) in enumerate(flat_rows):
-			if str(did) != str(primary_id):
-				continue
-			nf = dict(f)
-			for k in _NUM_PRIORITY:
-				if k in smoothed and _is_num(smoothed[k]):
-					nf[k] = smoothed[k]
-			flat_rows[i] = (did, nf)
-			break
-		# 重寫 flat（已含濾後優先欄）
-		tflat.clear()
-		tflat.appendRow(keys)
-		for _, f in flat_rows:
-			tflat.appendRow([('' if f.get(k) is None else str(f.get(k))) for k in keys])
 	try:
 		scriptOp.store('primary', primary_id)
 		scriptOp.store('flat', smoothed if smoothed else primary_flat)
@@ -346,7 +339,6 @@ def _flush_tables(scriptOp):
 	tnum = _ensure_table(scriptOp, TABLE_NUM)
 	tnum.clear()
 	tnum.appendRow(['name', 'value'])
-	# 先優先欄，再其餘數值
 	emitted = set()
 	src = smoothed if smoothed else primary_flat
 	ordered = list(_NUM_PRIORITY) + [k for k in src.keys() if k not in _NUM_PRIORITY]
@@ -362,7 +354,6 @@ def _flush_tables(scriptOp):
 			tnum.appendRow([k, v])
 			emitted.add(k)
 		elif k in ('deviceId', 'label') and v != '':
-			# 非數也放字串列，CHOP 會略過或當 0；另存 storage
 			pass
 
 
