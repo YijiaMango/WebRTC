@@ -1760,8 +1760,7 @@
             ['WebRTC', safeCheck(() => !!window.RTCPeerConnection)],
             ['WebSocket', safeCheck(() => !!window.WebSocket)],
             ['HID', safeCheck(() => !!n.hid)],
-            ['XR', safeCheck(() => !!n.xr)],
-            ['安全環境', !!isSec]
+            ['XR', safeCheck(() => !!n.xr)]
           ];
           state.apiFlags = Object.fromEntries(state.apiTiles);
 
