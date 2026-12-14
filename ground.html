@@ -278,7 +278,7 @@
   <div class="shell">
     <header class="top">
       <div class="brand"><span class="y">Yijia</span> <span class="p">Ground Hub</span></div>
-      <div class="ver">v.261214-rtc</div>
+      <div class="ver">v.261214-rtc2</div>
       <span class="pill"><i class="dot" id="mqttDot"></i><span id="mqttState">MQTT OFF</span></span>
       <span class="pill"><i class="dot" id="tdDot"></i><span id="tdState">TD OFF</span></span>
     </header>
@@ -350,6 +350,18 @@
         return `${TOPIC_ROOT}/rtc/${id}`;
       }
 
+      function rtcSdp(desc) {
+        if (!desc) return null;
+        return { type: desc.type, sdp: desc.sdp };
+      }
+
+      function rtcSetPill(id, text, on) {
+        const el = document.querySelector(`#devices [data-id="${CSS.escape(String(id))}"] [data-rtc]`);
+        if (!el) return;
+        el.textContent = text;
+        el.classList.toggle('on', !!on);
+      }
+
       function rtcPublish(id, obj) {
         if (!hub.mqtt || !hub.listening) return;
         try {
@@ -399,10 +411,14 @@
 
       async function rtcAcceptOffer(id, msg) {
         id = String(id);
-        if (!msg || !msg.sdp) return;
+        if (!msg || !msg.sdp || !msg.sdp.type || !msg.sdp.sdp) {
+          rtcSetPill(id, 'RTC BAD SDP', false);
+          return;
+        }
         rtcClose(id, false);
+        rtcSetPill(id, 'RTC OFFER…', false);
         const cams = Array.isArray(msg.cams) && msg.cams.length ? msg.cams.slice() : ['rear', 'front'];
-        const pc = new RTCPeerConnection({ iceServers: RTC_ICE });
+        const pc = new RTCPeerConnection({ iceServers: RTC_ICE, sdpSemantics: 'unified-plan' });
         const slot = { pc, cams, tracki: 0, state: 'offer' };
         hub.rtc[id] = slot;
         pc.ontrack = (ev) => {
@@ -410,18 +426,20 @@
           slot.tracki += 1;
           const stream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
           bindRemoteVideo(id, face, stream);
+          rtcSetPill(id, 'RTC TRACK ' + face.toUpperCase(), pc.connectionState === 'connected');
         };
         pc.onicecandidate = (ev) => {
           if (!ev.candidate) return;
-          rtcPublish(id, { type: 'ice', candidate: ev.candidate.toJSON() });
+          const c = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : {
+            candidate: ev.candidate.candidate,
+            sdpMid: ev.candidate.sdpMid,
+            sdpMLineIndex: ev.candidate.sdpMLineIndex
+          };
+          rtcPublish(id, { type: 'ice', candidate: c });
         };
         pc.onconnectionstatechange = () => {
           slot.state = pc.connectionState;
-          const el = document.querySelector(`#devices [data-id="${CSS.escape(id)}"] [data-rtc]`);
-          if (el) {
-            el.textContent = 'RTC ' + (pc.connectionState || '—').toUpperCase();
-            el.classList.toggle('on', pc.connectionState === 'connected');
-          }
+          rtcSetPill(id, 'RTC ' + (pc.connectionState || '—').toUpperCase(), pc.connectionState === 'connected');
           if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
             if (hub.rtc[id] && hub.rtc[id].pc === pc) delete hub.rtc[id];
           }
@@ -430,9 +448,13 @@
           await pc.setRemoteDescription(msg.sdp);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
-          rtcPublish(id, { type: 'answer', sdp: pc.localDescription });
+          const sdp = rtcSdp(pc.localDescription);
+          if (!sdp || !sdp.sdp) throw new Error('empty answer sdp');
+          rtcPublish(id, { type: 'answer', sdp });
+          rtcSetPill(id, 'RTC ANSWER…', false);
         } catch (e) {
           console.warn('[ground rtc]', e);
+          rtcSetPill(id, 'RTC ERR', false);
           rtcClose(id, false);
         }
       }
@@ -453,6 +475,7 @@
         }
         if (msg.type === 'bye') {
           rtcClose(id, false);
+          rtcSetPill(id, 'RTC —', false);
         }
       }
 
@@ -464,8 +487,7 @@
           const st = slot.pc.connectionState;
           if (st === 'connected' || st === 'connecting') return;
         }
-        const el = document.querySelector(`#devices [data-id="${CSS.escape(id)}"] [data-rtc]`);
-        if (el && !el.classList.contains('on')) el.textContent = 'RTC WANT…';
+        rtcSetPill(id, 'RTC WANT…', false);
         rtcPublish(id, { type: 'want' });
       }
 
@@ -639,8 +661,8 @@
           el.classList.toggle('offline', !d.online);
           const meta = el.querySelector('[data-meta]');
           if (meta) meta.innerHTML = cardHtml(d);
-          const live = d.live || {};
-          if (live.cameraRear || live.cameraFront || live.camera) rtcWant(d.id);
+          // 有設備在線就催 offer（不依賴 live 旗標）
+          if (d.online) rtcWant(d.id);
         });
       }
 
@@ -888,9 +910,7 @@
           hub.fwdWindow = 0;
           if (hub.listening) {
             Object.values(hub.devices).forEach((d) => {
-              if (!d || !d.online) return;
-              const live = d.live || {};
-              if (live.cameraRear || live.cameraFront || live.camera) rtcWant(d.id);
+              if (d && d.online) rtcWant(d.id);
             });
           }
         }, 1000);
