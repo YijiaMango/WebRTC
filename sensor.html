@@ -1034,13 +1034,22 @@
         }
       }
 
+      function isDeskUA() {
+        return !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+      }
+
       function frameTick() {
         if (!state.mqtt) return;
         const rear = $('cameraVideoRear');
         const front = $('cameraVideoFront');
         if (state.cameraRear && rear) framePublishOne('rear', rear);
         if (state.cameraFront && front) framePublishOne('front', front);
-        // 桌面螢幕分享：隱藏 video 抽幀
+        // 電腦：同一顆相機也出 webcam 幀（與 rear/front 同源，TD 用 sensor_webcam.jpg）
+        if (isDeskUA()) {
+          const camEl = (state.cameraFront && front) || (state.cameraRear && rear) || null;
+          if (camEl) framePublishOne('webcam', camEl);
+        }
+        // 螢幕分享 → sensor_screen.jpg
         if (state.screen) {
           let sv = $('screenShareVideo');
           if (!sv) {
