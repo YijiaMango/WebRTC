@@ -35,15 +35,15 @@ MQTT_JS_URL = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js'
 
 # 優先抽出的數值欄（TD 常用）— 缺的會再補上攤平結果
 _NUM_PRIORITY = [
+	'micPct', 'micRms',
 	'alpha', 'beta', 'gamma',
-	'absAlpha', 'absBeta', 'absGamma',
-	'compass',
 	'ax', 'ay', 'az',
 	'gx', 'gy', 'gz',
-	'lat', 'lon', 'alt', 'gpsAcc', 'gpsSpeed', 'gpsHeading',
-	'micRms',
+	'absAlpha', 'absBeta', 'absGamma',
+	'compass',
+	'lat', 'lon', 'gpsAcc', 'alt', 'gpsSpeed', 'gpsHeading',
 	'ptrX', 'ptrY', 'ptrP',
-	'temp', 'batt', 'charging',
+	'temp', 'batt', 'charging', 'torch',
 	'screenW', 'screenH',
 	'camW', 'camH', 'camRearW', 'camRearH', 'camFrontW', 'camFrontH',
 	'cameraRear', 'cameraFront',
@@ -145,12 +145,26 @@ def _pick_primary(rows):
 				flat[k] = 1 if pack[k] else 0
 			elif _is_num(pack[k]):
 				flat[k] = float(pack[k])
-	# 巢狀常見路徑別名
+	# 巢狀常見路徑別名（對齊 SensorHub slimPayload）
 	aliases = {
 		'alpha': ['data_orientation_alpha', 'orientation_alpha'],
 		'beta': ['data_orientation_beta', 'orientation_beta'],
 		'gamma': ['data_orientation_gamma', 'orientation_gamma'],
-		'absAlpha': ['data_orientationAbsolute_alpha'],
+		'absAlpha': [
+			'data_orientationAbsolute_alpha',
+			'data_absOrient_filteredAlpha',
+			'data_absOrient_alpha',
+		],
+		'absBeta': [
+			'data_orientationAbsolute_beta',
+			'data_absOrient_filteredBeta',
+			'data_absOrient_beta',
+		],
+		'absGamma': [
+			'data_orientationAbsolute_gamma',
+			'data_absOrient_filteredGamma',
+			'data_absOrient_gamma',
+		],
 		'ax': ['data_motion_includingGravity_x', 'data_accel_x'],
 		'ay': ['data_motion_includingGravity_y', 'data_accel_y'],
 		'az': ['data_motion_includingGravity_z', 'data_accel_z'],
@@ -160,12 +174,21 @@ def _pick_primary(rows):
 		'lat': ['data_gps_latitude'],
 		'lon': ['data_gps_longitude'],
 		'alt': ['data_gps_altitude'],
+		'gpsAcc': ['data_gps_accuracy'],
+		'gpsSpeed': ['data_gps_speed'],
+		'gpsHeading': ['data_gps_heading'],
 		'micRms': ['data_microphone_rms'],
+		'micPct': ['data_microphone_pct'],
 		'ptrX': ['data_pointer_x'],
 		'ptrY': ['data_pointer_y'],
 		'ptrP': ['data_pointer_pressure'],
 		'batt': ['data_battery_level'],
+		'charging': ['data_battery_charging'],
+		'temp': ['data_temperature', 'data_battery_temperature'],
+		'torch': ['data_torch'],
 		'compass': ['data_orientation_compassHeading', 'data_magnetometer_heading'],
+		'cameraRear': ['live_cameraRear'],
+		'cameraFront': ['live_cameraFront'],
 	}
 	for dst, srcs in aliases.items():
 		if dst in flat and flat[dst] is not None:
@@ -174,6 +197,10 @@ def _pick_primary(rows):
 			if s in flat and flat[s] is not None:
 				flat[dst] = flat[s]
 				break
+	# 電量統一 0–100（Battery API 原始 0–1）
+	bv = flat.get('batt')
+	if _is_num(bv) and 0 <= float(bv) <= 1.0001:
+		flat['batt'] = float(bv) * 100.0
 	flat['raid'] = str(did)
 	flat['deviceId'] = str(did)
 	flat['label'] = str(pack.get('label') or '')

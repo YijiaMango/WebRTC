@@ -55,7 +55,7 @@ Web Render URL = http://127.0.0.1:8000/ground.html?auto=1
 | CHOP 通道 | `sensor_num` → DAT to CHOP（Channel per Row，First Column = names）→ `alpha`/`ax`/`lat`/`ptrX`… |
 | 主設備 flat dict | `op('script1').fetch('flat')['alpha']` |
 
-常用通道：`alpha beta gamma absAlpha ax ay az gx gy gz compass lat lon micRms ptrX ptrY ptrP batt camRearW camFrontW`…
+常用通道（對齊訊號欄順序）：`micPct micRms` → `alpha beta gamma ax ay az gx gy gz` → `absAlpha absBeta absGamma compass` → `lat lon gpsAcc alt gpsSpeed gpsHeading` → `ptrX ptrY ptrP` → `temp batt charging torch` → `camRearW camFrontW`…
 
 - 身份：`raid`（localStorage；舊欄位 `deviceId` 相容）
 - 推 Pages：只覆寫 `sensor.html`／`ground.html`／`td_mqtt_script.py`，勿動 `index.html`

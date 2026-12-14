@@ -2565,7 +2565,7 @@
           const rms = Math.sqrt(sum / dataArr.length);
           const pct = Math.min(100, rms * 300);
           setSensor('micValue', 'micMeter', pct, { min: 0, max: 100, digits: 1, suffix: '%' });
-          state.data.microphone = { rms: round1(rms) };
+          state.data.microphone = { rms: round1(rms), pct: round1(pct) };
           packet();
           state.raf = requestAnimationFrame(tick);
         };
