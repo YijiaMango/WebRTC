@@ -815,6 +815,8 @@
         rtcCams: [],
         rtcLastOffer: 0,
         rtcPulse: null,
+        rtcWatch: null,
+        rtcForceRelay: false,
         torchOn: false,
         camStats: {
           rearFrames: 0,
@@ -972,11 +974,49 @@
         return `${TOPIC_ROOT}/rtc/${id}`;
       }
 
-      const RTC_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+      // STUN + 免費 TURN（NAT／跨網必要；卡在 CONNECTING 多半缺 TURN）
+      const RTC_ICE = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        {
+          urls: [
+            'turn:openrelay.metered.ca:80',
+            'turn:openrelay.metered.ca:443',
+            'turn:openrelay.metered.ca:443?transport=tcp'
+          ],
+          username: 'openrelayproject',
+          credential: 'openrelayproject'
+        }
+      ];
 
       function rtcSdp(desc) {
         if (!desc) return null;
         return { type: desc.type, sdp: desc.sdp };
+      }
+
+      function rtcIceCand(ev) {
+        if (!ev || !ev.candidate) return null;
+        return typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : {
+          candidate: ev.candidate.candidate,
+          sdpMid: ev.candidate.sdpMid,
+          sdpMLineIndex: ev.candidate.sdpMLineIndex
+        };
+      }
+
+      function rtcWaitIce(pc, ms) {
+        if (!pc || pc.iceGatheringState === 'complete') return Promise.resolve();
+        return new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            try { pc.removeEventListener('icegatheringstatechange', onCh); } catch (_) {}
+            resolve();
+          };
+          const onCh = () => { if (pc.iceGatheringState === 'complete') finish(); };
+          pc.addEventListener('icegatheringstatechange', onCh);
+          setTimeout(finish, ms || 2500);
+        });
       }
 
       function rtcPublish(obj) {
@@ -998,8 +1038,12 @@
         state.rtcPc = null;
         state.rtcMaking = false;
         state.rtcCams = [];
+        if (state.rtcWatch) {
+          clearTimeout(state.rtcWatch);
+          state.rtcWatch = null;
+        }
         if (pc) {
-          try { pc.onicecandidate = null; pc.onconnectionstatechange = null; } catch (_) {}
+          try { pc.onicecandidate = null; pc.onconnectionstatechange = null; pc.oniceconnectionstatechange = null; } catch (_) {}
           try { pc.close(); } catch (_) {}
         }
         if (sendBye) rtcPublish({ type: 'bye' });
@@ -1012,23 +1056,39 @@
       }
 
       function rtcBusy() {
-        if (!state.rtcPc) return false;
-        const st = state.rtcPc.connectionState;
-        return st === 'connected' || st === 'connecting';
+        // 只有真正連上才算 busy；卡在 connecting 要允許超時重試
+        return !!(state.rtcPc && state.rtcPc.connectionState === 'connected');
+      }
+
+      function rtcArmWatch(pc, reason) {
+        if (state.rtcWatch) clearTimeout(state.rtcWatch);
+        state.rtcWatch = setTimeout(() => {
+          if (state.rtcPc !== pc) return;
+          const st = pc.connectionState;
+          const ice = pc.iceConnectionState;
+          if (st === 'connected' || ice === 'connected' || ice === 'completed') return;
+          log('RTC timeout st=' + st + ' ice=' + ice + ' → relay retry');
+          state.rtcForceRelay = true;
+          state.rtcLastOffer = 0;
+          rtcClose(false);
+          rtcMakeOffer('relay');
+        }, 9000);
       }
 
       async function rtcMakeOffer(reason) {
         if (state.rtcMaking || !state.mqtt || !rtcHasVideo()) return;
         if (rtcBusy()) return;
         const now = Date.now();
-        if (now - state.rtcLastOffer < 2800) return;
+        if (now - state.rtcLastOffer < 2800 && reason !== 'relay' && reason !== 'want') return;
         state.rtcLastOffer = now;
         state.rtcMaking = true;
         if (state.rtcPc) rtcClose(false);
+        const forceRelay = !!state.rtcForceRelay || reason === 'relay';
         try {
           const pc = new RTCPeerConnection({
             iceServers: RTC_ICE,
-            sdpSemantics: 'unified-plan'
+            sdpSemantics: 'unified-plan',
+            iceTransportPolicy: forceRelay ? 'relay' : 'all'
           });
           state.rtcPc = pc;
           const cams = [];
@@ -1049,28 +1109,36 @@
           }
           state.rtcCams = cams;
           pc.onicecandidate = (ev) => {
-            if (!ev.candidate) return;
-            const c = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : {
-              candidate: ev.candidate.candidate,
-              sdpMid: ev.candidate.sdpMid,
-              sdpMLineIndex: ev.candidate.sdpMLineIndex
-            };
+            const c = rtcIceCand(ev);
+            if (!c) return;
             rtcPublish({ type: 'ice', candidate: c });
+          };
+          pc.oniceconnectionstatechange = () => {
+            log('RTC ice=' + pc.iceConnectionState);
           };
           pc.onconnectionstatechange = () => {
             const st = pc.connectionState;
-            log('RTC ' + st + (reason ? ' (' + reason + ')' : ''));
+            log('RTC ' + st + (reason ? ' (' + reason + ')' : '') + (forceRelay ? ' relay' : ''));
             if (st === 'failed' || st === 'closed') {
               if (state.rtcPc === pc) state.rtcPc = null;
+              if (st === 'failed') {
+                state.rtcForceRelay = true;
+                state.rtcLastOffer = 0;
+              }
             }
-            if (st === 'connected') toast('影像已連到 Ground', 'ok');
+            if (st === 'connected') {
+              state.rtcForceRelay = false;
+              toast('影像已連到 Ground', 'ok');
+            }
           };
           const offer = await pc.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: false });
           await pc.setLocalDescription(offer);
+          await rtcWaitIce(pc, 2500);
           const sdp = rtcSdp(pc.localDescription);
           if (!sdp || !sdp.sdp) throw new Error('empty local sdp');
-          rtcPublish({ type: 'offer', sdp, cams });
-          log('RTC offer cams=' + cams.join(',') + ' via ' + (reason || ''));
+          rtcPublish({ type: 'offer', sdp, cams, relay: forceRelay });
+          rtcArmWatch(pc, reason);
+          log('RTC offer cams=' + cams.join(',') + ' via ' + (reason || '') + (forceRelay ? ' RELAY' : ''));
         } catch (e) {
           log('RTC offer fail: ' + ((e && e.message) || e));
           toast('影像 offer 失敗', 'err');
@@ -1083,7 +1151,7 @@
       async function rtcHandleMsg(msg) {
         if (!msg || msg.from === 'phone') return;
         if (msg.type === 'want') {
-          state.rtcLastOffer = 0; // 允許立刻回 offer
+          state.rtcLastOffer = 0;
           await rtcMakeOffer('want');
           return;
         }
@@ -1117,6 +1185,11 @@
         state.rtcPulse = setInterval(() => {
           if (!state.mqtt || !rtcHasVideo()) return;
           if (rtcBusy()) return;
+          const pc = state.rtcPc;
+          if (pc && pc.connectionState === 'connecting') {
+            // 交給 rtcArmWatch 超時；這裡不洗版
+            return;
+          }
           rtcMakeOffer('pulse');
         }, 3200);
       }

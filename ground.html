@@ -278,7 +278,7 @@
   <div class="shell">
     <header class="top">
       <div class="brand"><span class="y">Yijia</span> <span class="p">Ground Hub</span></div>
-      <div class="ver">v.261214-rtc2</div>
+      <div class="ver">v.261214-rtc3</div>
       <span class="pill"><i class="dot" id="mqttDot"></i><span id="mqttState">MQTT OFF</span></span>
       <span class="pill"><i class="dot" id="tdDot"></i><span id="tdState">TD OFF</span></span>
     </header>
@@ -333,13 +333,25 @@
       const FRESH_MS = 3000; // 包太舊直接丟（雙保險；retained 另擋）
       const $ = (id) => document.getElementById(id);
 
-      const RTC_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+      const RTC_ICE = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        {
+          urls: [
+            'turn:openrelay.metered.ca:80',
+            'turn:openrelay.metered.ca:443',
+            'turn:openrelay.metered.ca:443?transport=tcp'
+          ],
+          username: 'openrelayproject',
+          credential: 'openrelayproject'
+        }
+      ];
       const hub = {
         mqtt: null,
         td: null,
         devices: Object.create(null),
         order: [], // 首次出現順序鎖定，之後不重排
-        rtc: Object.create(null), // raid -> { pc, cams, tracki, state }
+        rtc: Object.create(null), // raid -> { pc, cams, tracki, state, t0 }
         fwdCount: 0,
         fwdWindow: 0,
         listening: false
@@ -353,6 +365,31 @@
       function rtcSdp(desc) {
         if (!desc) return null;
         return { type: desc.type, sdp: desc.sdp };
+      }
+
+      function rtcIceCand(ev) {
+        if (!ev || !ev.candidate) return null;
+        return typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : {
+          candidate: ev.candidate.candidate,
+          sdpMid: ev.candidate.sdpMid,
+          sdpMLineIndex: ev.candidate.sdpMLineIndex
+        };
+      }
+
+      function rtcWaitIce(pc, ms) {
+        if (!pc || pc.iceGatheringState === 'complete') return Promise.resolve();
+        return new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            try { pc.removeEventListener('icegatheringstatechange', onCh); } catch (_) {}
+            resolve();
+          };
+          const onCh = () => { if (pc.iceGatheringState === 'complete') finish(); };
+          pc.addEventListener('icegatheringstatechange', onCh);
+          setTimeout(finish, ms || 2500);
+        });
       }
 
       function rtcSetPill(id, text, on) {
@@ -381,7 +418,12 @@
         if (!slot) return;
         delete hub.rtc[id];
         if (slot.pc) {
-          try { slot.pc.onicecandidate = null; slot.pc.ontrack = null; slot.pc.onconnectionstatechange = null; } catch (_) {}
+          try {
+            slot.pc.onicecandidate = null;
+            slot.pc.ontrack = null;
+            slot.pc.onconnectionstatechange = null;
+            slot.pc.oniceconnectionstatechange = null;
+          } catch (_) {}
           try { slot.pc.close(); } catch (_) {}
         }
         const el = document.querySelector(`#devices [data-id="${CSS.escape(id)}"]`);
@@ -404,6 +446,8 @@
         const v = el.querySelector(`video[data-cam="${face}"]`);
         if (!v) return;
         v.srcObject = stream;
+        v.muted = true;
+        v.playsInline = true;
         v.play().catch(() => {});
         const wrap = v.closest('.vid');
         if (wrap) wrap.classList.add('on');
@@ -418,8 +462,13 @@
         rtcClose(id, false);
         rtcSetPill(id, 'RTC OFFER…', false);
         const cams = Array.isArray(msg.cams) && msg.cams.length ? msg.cams.slice() : ['rear', 'front'];
-        const pc = new RTCPeerConnection({ iceServers: RTC_ICE, sdpSemantics: 'unified-plan' });
-        const slot = { pc, cams, tracki: 0, state: 'offer' };
+        const forceRelay = !!msg.relay;
+        const pc = new RTCPeerConnection({
+          iceServers: RTC_ICE,
+          sdpSemantics: 'unified-plan',
+          iceTransportPolicy: forceRelay ? 'relay' : 'all'
+        });
+        const slot = { pc, cams, tracki: 0, state: 'offer', t0: Date.now() };
         hub.rtc[id] = slot;
         pc.ontrack = (ev) => {
           const face = slot.cams[slot.tracki] || (slot.tracki === 0 ? 'rear' : 'front');
@@ -429,13 +478,18 @@
           rtcSetPill(id, 'RTC TRACK ' + face.toUpperCase(), pc.connectionState === 'connected');
         };
         pc.onicecandidate = (ev) => {
-          if (!ev.candidate) return;
-          const c = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : {
-            candidate: ev.candidate.candidate,
-            sdpMid: ev.candidate.sdpMid,
-            sdpMLineIndex: ev.candidate.sdpMLineIndex
-          };
+          const c = rtcIceCand(ev);
+          if (!c) return;
           rtcPublish(id, { type: 'ice', candidate: c });
+        };
+        pc.oniceconnectionstatechange = () => {
+          const ice = pc.iceConnectionState;
+          if (ice === 'connected' || ice === 'completed') rtcSetPill(id, 'RTC ' + ice.toUpperCase(), true);
+          else if (ice === 'checking') rtcSetPill(id, 'RTC ICE…', false);
+          else if (ice === 'failed') {
+            rtcSetPill(id, 'RTC ICE FAIL', false);
+            if (hub.rtc[id] && hub.rtc[id].pc === pc) delete hub.rtc[id];
+          }
         };
         pc.onconnectionstatechange = () => {
           slot.state = pc.connectionState;
@@ -448,10 +502,11 @@
           await pc.setRemoteDescription(msg.sdp);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
+          await rtcWaitIce(pc, 2500);
           const sdp = rtcSdp(pc.localDescription);
           if (!sdp || !sdp.sdp) throw new Error('empty answer sdp');
           rtcPublish(id, { type: 'answer', sdp });
-          rtcSetPill(id, 'RTC ANSWER…', false);
+          rtcSetPill(id, forceRelay ? 'RTC ANSWER RELAY…' : 'RTC ANSWER…', false);
         } catch (e) {
           console.warn('[ground rtc]', e);
           rtcSetPill(id, 'RTC ERR', false);
@@ -485,7 +540,10 @@
         const slot = hub.rtc[id];
         if (slot && slot.pc) {
           const st = slot.pc.connectionState;
-          if (st === 'connected' || st === 'connecting') return;
+          if (st === 'connected') return;
+          // 卡 connecting > 10s：拆掉讓 phone 用 TURN relay 重來
+          if (st === 'connecting' && slot.t0 && (Date.now() - slot.t0) < 10000) return;
+          if (st === 'connecting') rtcClose(id, false);
         }
         rtcSetPill(id, 'RTC WANT…', false);
         rtcPublish(id, { type: 'want' });
