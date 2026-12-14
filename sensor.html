@@ -480,14 +480,11 @@
       line-height: 1.25;
     }
     .textpane > .kv {
-      overflow: visible;
-      align-content: start;
-      flex: 0 0 auto;
-    }
-    .textpane > .kv.hw {
       flex: 1 1 auto;
       min-height: 0;
       overflow: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
       align-content: start;
     }
     #apiList {
@@ -638,7 +635,7 @@
 
       <section class="panel textpane hit">
         <h2>DEV</h2>
-        <div class="kv">
+        <div class="kv hit" id="deviceInfo">
           <span class="k">型號</span><span class="v" id="phoneModel">—</span>
           <span class="k">系統</span><span class="v" id="osLine">—</span>
           <span class="k">平台</span><span class="v" id="platform">—</span>
@@ -648,8 +645,6 @@
           <span class="k">電量</span><span class="v" id="battInfo">—</span>
           <span class="k">震動</span><span class="v" id="vibSupport">—</span>
           <span class="k">分享</span><span class="v" id="screenInfo2">—</span>
-        </div>
-        <div class="kv hw hit" id="deviceInfo">
           <span class="k">CPU</span><span class="v" id="hwCpu">—</span>
           <span class="k">MEM</span><span class="v" id="hwMem">—</span>
           <span class="k">Touch</span><span class="v" id="hwTouch">—</span>
