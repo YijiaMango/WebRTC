@@ -1103,15 +1103,15 @@
       function paintCamInfo() {
         const el = $('cameraInfo');
         if (!el) return;
-        // 尺寸在資訊欄／預覽框，標題旁只留流量
+        // 尺寸在資訊欄／預覽框；標題：kB/s 最左，再 fps／Hz
         const s = state.camStats;
         const parts = [];
+        if (s.uplinkKbps > 0) parts.push(s.uplinkKbps + 'kB/s');
         const rf = s.rearFps > 0 ? s.rearFps : 0;
         const ff = s.frontFps > 0 ? s.frontFps : 0;
         const fps = Math.round(rf && ff ? (rf + ff) / 2 : (rf || ff || 0));
         if (fps > 0) parts.push(fps + 'fps');
         if (s.uplinkHz > 0) parts.push(s.uplinkHz + 'Hz');
-        if (s.uplinkKbps > 0) parts.push(s.uplinkKbps + 'kB/s');
         el.textContent = parts.length ? parts.join(' · ') : '—';
       }
 
